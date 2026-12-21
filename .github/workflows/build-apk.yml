@@ -72,7 +72,7 @@ jobs:
             echo "::error::No APK found in release output!"
             exit 1
           fi
-          OUT_APK="流光影集_OPPO_FindX9Pro_v1.1.1.apk"
+          OUT_APK="流光影集_OPPO_FindX9Pro_v1.1.2.apk"
           cp "$RAW_APK" "$OUT_APK"
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name "apksigner" | sort -V | tail -n 1)
           "$APKSIGNER" verify --verbose "$OUT_APK"
@@ -86,18 +86,18 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: lumina-folio-release-apk
-          path: 流光影集_OPPO_FindX9Pro_v1.1.1.apk
+          path: 流光影集_OPPO_FindX9Pro_v1.1.2.apk
           if-no-files-found: error
 
       - name: Publish latest APK to GitHub Release
         if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.1.1
-          name: "流光影集 Lumina Folio v1.1.1 (OPPO Find X9 Pro 丝滑触控精调版)"
+          tag_name: v1.1.2
+          name: "流光影集 Lumina Folio v1.1.2 (OPPO Find X9 Pro 纯净 3D 视界版)"
           body: |
-            ### 流光影集 (Lumina Folio) v1.1.1 — OPPO Find X9 Pro (PLG110 / ColorOS 17) 丝滑触控精调版
-            - **全区域 120Hz 纵向滑动修复**：解除 `#root` / `body` 嵌套滚动容器与 `overscroll-behavior-y: none` 对滚动链的拦截，并为照片卡片注入 `touch-action: pan-y` 与图片防拖拽透传，首页任意位置上下滑动均丝滑跟手。
-            - **真机硬件与 3D 交互优化**：零 GPU Tile 显存超限、三段式无遮挡沉浸展台、独立双平面真 3D 相纸背面手记、双列等高瀑布流与原比例无裁切水印工坊。
-          files: 流光影集_OPPO_FindX9Pro_v1.1.1.apk
+            ### 流光影集 (Lumina Folio) v1.1.2 — OPPO Find X9 Pro (PLG110 / ColorOS 17) 纯净 3D 视界版
+            - **纯净无伪影 3D 双面相纸**：移除透视下外溢的白色半透明侧边条（`.photo-slab-edge-l/r`），正面高光层改为 `0°` 平视完全透明、仅随 3D 倾角动态浮现掠光。
+            - **全区域 120Hz 丝滑滚动 & 零显存超限**：首页任意照片区域纵向跟手滚动，三段式无遮挡沉浸展台，原比例水印工坊。
+          files: 流光影集_OPPO_FindX9Pro_v1.1.2.apk
           make_latest: true

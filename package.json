@@ -1,7 +1,7 @@
 {
   "name": "lumina-folio",
   "private": true,
-  "version": "1.1.1",
+  "version": "1.1.2",
   "type": "module",
   "description": "流光影集 (Lumina Folio) — iOS Liquid Glass Personal Photography Portfolio for OPPO Find X9 Pro",
   "scripts": {

@@ -170,10 +170,10 @@ select {
 /* ==================== 4 Single-Photo Framing Modes (No backdrop-filter inside 3D!) ==================== */
 .frame-borderless {
   padding: 0;
-  background: #0a0c12;
+  background: #06070b;
   border-radius: 16px;
-  border: 0.5px solid rgba(255, 255, 255, 0.24);
-  box-shadow: 0 20px 44px rgba(0, 0, 0, 0.62);
+  border: 0.5px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 20px 44px rgba(0, 0, 0, 0.65);
 }
 
 .frame-crystal {
@@ -280,8 +280,8 @@ select {
 .slab-plane-front {
   position: absolute;
   inset: 0;
-  transform: rotateY(0deg) translateZ(2px);
-  -webkit-transform: rotateY(0deg) translateZ(2px);
+  transform: rotateY(0deg) translateZ(1px);
+  -webkit-transform: rotateY(0deg) translateZ(1px);
   backface-visibility: hidden;
   -webkit-backface-visibility: hidden;
 }
@@ -289,28 +289,10 @@ select {
 .slab-plane-back {
   position: absolute;
   inset: 0;
-  transform: rotateY(180deg) translateZ(2px);
-  -webkit-transform: rotateY(180deg) translateZ(2px);
+  transform: rotateY(180deg) translateZ(1px);
+  -webkit-transform: rotateY(180deg) translateZ(1px);
   backface-visibility: hidden;
   -webkit-backface-visibility: hidden;
-}
-
-.photo-slab-edge-r,
-.photo-slab-edge-l {
-  position: absolute;
-  top: 10px;
-  bottom: 10px;
-  width: 4px;
-  pointer-events: none;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.65), rgba(148, 163, 184, 0.45), rgba(226, 232, 240, 0.65));
-}
-.photo-slab-edge-r {
-  right: -2px;
-  transform: rotateY(90deg);
-}
-.photo-slab-edge-l {
-  left: -2px;
-  transform: rotateY(-90deg);
 }
 
 /* ==================== Modal Backdrop (No double backdrop-filter!) ==================== */

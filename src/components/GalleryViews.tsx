@@ -296,20 +296,19 @@ export function GalleryViews({
               if (Math.abs(offset) > 3) return null;
               const url = thumbUrls[photo.id];
               const isPortrait = (photo.height || 1) > (photo.width || 1);
-              const cardW = isPortrait ? 'min(64vw, 250px)' : 'min(82vw, 330px)';
               const aspect = `${photo.width || 4} / ${photo.height || 3}`;
               const tx = offset * 34;
               const tz = -Math.abs(offset) * 90;
               const ry = offset * -14;
-              const opacity = offset === 0 ? 1 : Math.max(0.22, 0.78 - Math.abs(offset) * 0.22);
+              const opacity = offset === 0 ? 1 : Math.max(0.18, 0.72 - Math.abs(offset) * 0.24);
 
               return (
                 <div
                   key={photo.id}
                   className="deck-card"
                   style={{
-                    width: cardW,
-                    maxHeight: 'min(48vh, 410px)',
+                    width: isPortrait ? 'auto' : 'min(82vw, 330px)',
+                    height: isPortrait ? 'min(46vh, 390px)' : 'auto',
                     aspectRatio: aspect,
                     zIndex: 20 - Math.abs(offset),
                     opacity,

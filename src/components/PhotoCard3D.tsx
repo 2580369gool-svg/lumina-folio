@@ -70,6 +70,11 @@ export function PhotoCard3D({
   const cardH = mediaH + wmBarH + framingPad.h;
 
   const glareAngle = 115 + (((rotationY % 360) + 360) % 360) * 0.42;
+  const tiltIntensity = Math.max(
+    Math.abs(Math.sin((rotationY * Math.PI) / 180)),
+    Math.abs(Math.sin((rotationX * Math.PI) / 180))
+  );
+  const glareOpacity = Number((tiltIntensity * 0.24).toFixed(3));
   const note = photo.backNote;
   const cleanTitle = sanitizeImportedTitle(note.title);
   const resolvedInk = note.inkColor === 'ambient' ? photo.palette[0] || '#FDE68A' : note.inkColor;
@@ -86,10 +91,7 @@ export function PhotoCard3D({
           transform: `rotateY(${rotationY}deg) rotateX(${rotationX}deg)`,
         }}
       >
-        <div className="photo-slab-edge-l" />
-        <div className="photo-slab-edge-r" />
-
-        {/* ==================== FRONT 3D PLANE (z = +2px, no overflow:hidden on plane) ==================== */}
+        {/* ==================== FRONT 3D PLANE (z = +1px, clean artifact-free edges) ==================== */}
         <div className="slab-plane-front">
           <div
             className={`frame-${photo.framingMode}`}
@@ -128,12 +130,13 @@ export function PhotoCard3D({
                 )}
                 <div
                   aria-hidden
+                  data-testid="slab-glare"
                   style={{
                     position: 'absolute',
                     inset: 0,
                     pointerEvents: 'none',
-                    opacity: 0.36,
-                    background: `linear-gradient(${glareAngle}deg, transparent 24%, rgba(255,255,255,0.22) 48%, transparent 72%)`,
+                    opacity: glareOpacity,
+                    background: `linear-gradient(${glareAngle}deg, transparent 24%, rgba(255,255,255,0.28) 48%, transparent 72%)`,
                   }}
                 />
               </div>
