@@ -1,12 +1,17 @@
 package com.luminafolio.gallery;
 
-import android.content.pm.ActivityInfo;
 import android.graphics.Color;
 import android.os.Build;
 import android.os.Bundle;
+import android.util.DisplayMetrics;
+import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
+import android.webkit.WebView;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.BridgeActivity;
 
@@ -17,7 +22,6 @@ public class MainActivity extends BridgeActivity {
 
         Window window = getWindow();
         if (window != null) {
-            // 1. Edge-to-Edge immersion for OPPO Find X9 Pro 6.78" 2772x1272 display
             WindowCompat.setDecorFitsSystemWindows(window, false);
             window.setStatusBarColor(Color.TRANSPARENT);
             window.setNavigationBarColor(Color.TRANSPARENT);
@@ -34,18 +38,33 @@ public class MainActivity extends BridgeActivity {
                 window.setNavigationBarContrastEnforced(false);
             }
 
-            // 2. Lock to 100% DCI-P3 wide color gamut so 3D CSS flips & raw zoom never HDR-flicker
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                window.setColorMode(ActivityInfo.COLOR_MODE_WIDE_COLOR_GAMUT);
-            }
-
-            // 3. Crisp light icons over dark obsidian status & gesture bars
             WindowInsetsControllerCompat controller =
                 WindowCompat.getInsetsController(window, window.getDecorView());
             if (controller != null) {
                 controller.setAppearanceLightStatusBars(false);
                 controller.setAppearanceLightNavigationBars(false);
             }
+
+            // Forward exact hardware status-bar/cutout & gesture-bar insets in CSS px to WebView
+            View rootView = window.getDecorView();
+            ViewCompat.setOnApplyWindowInsetsListener(rootView, (v, windowInsets) -> {
+                Insets bars = windowInsets.getInsets(
+                    WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout()
+                );
+                DisplayMetrics dm = getResources().getDisplayMetrics();
+                float density = dm.density > 0 ? dm.density : 3.0f;
+                int topCssPx = Math.round(bars.top / density);
+                int bottomCssPx = Math.round(bars.bottom / density);
+
+                if (getBridge() != null && getBridge().getWebView() != null) {
+                    WebView wv = getBridge().getWebView();
+                    String js =
+                        "document.documentElement.style.setProperty('--native-safe-top','" + topCssPx + "px');" +
+                        "document.documentElement.style.setProperty('--native-safe-bottom','" + bottomCssPx + "px');";
+                    wv.post(() -> wv.evaluateJavascript(js, null));
+                }
+                return windowInsets;
+            });
         }
     }
 }

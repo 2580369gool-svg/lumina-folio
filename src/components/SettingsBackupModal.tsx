@@ -202,21 +202,22 @@ export function SettingsBackupModal({
             </span>
           </div>
 
-          <div className="row-between">
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             <button
               type="button"
               className="btn-primary"
+              style={{ width: '100%' }}
               disabled={progress !== null}
               onClick={() => void handleExportBackup()}
             >
               <HardDriveDownload size={16} /> 导出无损备份包 (.zip)
             </button>
 
-            <div className="row">
+            <div className="row" style={{ width: '100%' }}>
               <select
                 aria-label="恢复模式"
                 className="glass-select"
-                style={{ width: 'auto', padding: '7px 10px', fontSize: '0.76rem' }}
+                style={{ width: 'auto', flex: '0 0 auto', padding: '7px 10px', fontSize: '0.76rem' }}
                 value={restoreMode}
                 onChange={(e) => setRestoreMode(e.target.value as 'merge' | 'replace')}
               >
@@ -227,6 +228,7 @@ export function SettingsBackupModal({
               <button
                 type="button"
                 className="lg-pill lg-surface"
+                style={{ flex: 1 }}
                 disabled={progress !== null}
                 onClick={() => restoreInputRef.current?.click()}
               >

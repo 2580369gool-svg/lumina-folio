@@ -21,6 +21,33 @@ import type { FsAdapter } from './platform-fs';
 
 export const LIBRARY_METADATA_PATH = 'metadata/library.json';
 
+/**
+ * Strips meaningless Android MediaStore row IDs ("19366", "1000026586.jpg", "msf:19367")
+ * and generic camera auto-filenames ("IMG_20261221_161022.jpg", "DSC00123.JPG", "mmexport...")
+ * so photos without a handwritten title stay clean in the gallery instead of showing raw numbers.
+ */
+export function sanitizeImportedTitle(rawNameOrTitle?: string): string {
+  if (!rawNameOrTitle) return '';
+  const decoded = (() => {
+    try {
+      return decodeURIComponent(rawNameOrTitle.trim());
+    } catch {
+      return rawNameOrTitle.trim();
+    }
+  })();
+  const base = decoded
+    .replace(/^.*[\\/]/, '')
+    .replace(/\.[^.]+$/, '')
+    .trim();
+  if (!base) return '';
+  if (/^\d+$/.test(base)) return '';
+  if (/^(msf|image|document|media|raw)[:_-]?\d+$/i.test(base)) return '';
+  if (/^(IMG|DSC|PXL|MVIMG|VID|Screenshot|mmexport|wx_camera|Photo| Burst)[_-]?\d[\d_-]*$/i.test(base)) {
+    return '';
+  }
+  return base;
+}
+
 export interface LibraryRepoOptions {
   previewBuilder?: typeof buildPreviewAndPalette;
   exifParser?: typeof parseExifFromBytes;
@@ -74,10 +101,25 @@ export class LibraryRepository {
       this.cache = fresh;
       return structuredClone(fresh);
     }
+    const cleanedPhotos = stored.photos.map((p) => {
+      if (p?.backNote && typeof p.backNote.title === 'string') {
+        const cleaned = sanitizeImportedTitle(p.backNote.title);
+        if (cleaned !== p.backNote.title && (/^\d+$/.test(p.backNote.title.trim()) || /^(msf|image):/i.test(p.backNote.title.trim()))) {
+          return {
+            ...p,
+            backNote: {
+              ...p.backNote,
+              title: '',
+            },
+          };
+        }
+      }
+      return p;
+    });
     const hydrated: LibrarySnapshot = {
       version: stored.version ?? 1,
-      nextCollectionSeq: stored.nextCollectionSeq ?? stored.photos.length + 1,
-      photos: stored.photos,
+      nextCollectionSeq: stored.nextCollectionSeq ?? cleanedPhotos.length + 1,
+      photos: cleanedPhotos,
       albums: Array.isArray(stored.albums) ? stored.albums : [],
       watermarkPresets:
         Array.isArray(stored.watermarkPresets) && stored.watermarkPresets.length > 0
@@ -119,11 +161,11 @@ export class LibraryRepository {
     const seq = snap.nextCollectionSeq;
     const collectionNumber = `NO.${String(seq).padStart(3, '0')}`;
     const now = Date.now();
-    const baseTitle = input.fileName.replace(/\.[^.]+$/, '');
+    const baseTitle = sanitizeImportedTitle(input.fileName);
 
     const backNote: BackSideNote = {
       ...DEFAULT_BACK_SIDE_NOTE,
-      title: input.initialNote?.title ?? baseTitle,
+      title: input.initialNote?.title !== undefined ? input.initialNote.title : baseTitle,
       ...input.initialNote,
     };
 

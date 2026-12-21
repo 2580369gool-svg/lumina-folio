@@ -21,7 +21,7 @@ export function FloatingDock({
   onOpenSettings,
 }: FloatingDockProps) {
   return (
-    <nav className="dock lg-surface" aria-label="底部主导航">
+    <nav className="dock" aria-label="底部主导航">
       <button
         type="button"
         className={`dock-btn ${activeSection === 'gallery' ? 'active' : ''}`}
@@ -30,7 +30,7 @@ export function FloatingDock({
           onGoGallery();
         }}
       >
-        <Images size={20} />
+        <Images size={18} />
         <span>展厅</span>
       </button>
 
@@ -43,24 +43,22 @@ export function FloatingDock({
           else onTriggerImport();
         }}
       >
-        <Dices size={20} />
+        <Dices size={18} />
         <span>拾光抽卡</span>
       </button>
 
-      <div className="dock-orb-wrap">
-        <button
-          type="button"
-          className="dock-orb"
-          aria-label="导入无损原图"
-          onClick={() => {
-            void triggerLightHaptic();
-            onTriggerImport();
-          }}
-        >
-          <Plus size={26} strokeWidth={2.4} />
-        </button>
-        <span>入馆原图</span>
-      </div>
+      <button
+        type="button"
+        className="dock-add-pill"
+        aria-label="导入无损原图"
+        onClick={() => {
+          void triggerLightHaptic();
+          onTriggerImport();
+        }}
+      >
+        <Plus size={16} strokeWidth={2.4} />
+        <span>入馆</span>
+      </button>
 
       <button
         type="button"
@@ -70,7 +68,7 @@ export function FloatingDock({
           onOpenWatermarkStudio();
         }}
       >
-        <Stamp size={20} />
+        <Stamp size={18} />
         <span>水印工坊</span>
       </button>
 
@@ -82,7 +80,7 @@ export function FloatingDock({
           onOpenSettings();
         }}
       >
-        <Settings size={20} />
+        <Settings size={18} />
         <span>设置备份</span>
       </button>
     </nav>

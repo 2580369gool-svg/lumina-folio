@@ -70,8 +70,8 @@ export function BlindBoxModal({
           displayUrl={thumbUrls[drawn.id] || ''}
           rotationY={rotY}
           rotationX={0}
-          maxWidthPx={320}
-          maxHeightPx={420}
+          maxWidthPx={Math.min((typeof window !== 'undefined' ? window.innerWidth || 360 : 360) - 36, 316)}
+          maxHeightPx={Math.min((typeof window !== 'undefined' ? window.innerHeight || 785 : 785) - 236, 460)}
         />
       </div>
 

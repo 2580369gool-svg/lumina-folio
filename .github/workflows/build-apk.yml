@@ -72,7 +72,7 @@ jobs:
             echo "::error::No APK found in release output!"
             exit 1
           fi
-          OUT_APK="流光影集_OPPO_FindX9Pro_v1.0.0.apk"
+          OUT_APK="流光影集_OPPO_FindX9Pro_v1.1.0.apk"
           cp "$RAW_APK" "$OUT_APK"
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name "apksigner" | sort -V | tail -n 1)
           "$APKSIGNER" verify --verbose "$OUT_APK"
@@ -86,18 +86,18 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: lumina-folio-release-apk
-          path: 流光影集_OPPO_FindX9Pro_v1.0.0.apk
+          path: 流光影集_OPPO_FindX9Pro_v1.1.0.apk
           if-no-files-found: error
 
       - name: Publish latest APK to GitHub Release
         if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.0
-          name: "流光影集 Lumina Folio v1.0.0 (OPPO Find X9 Pro / ColorOS 17)"
+          tag_name: v1.1.0
+          name: "流光影集 Lumina Folio v1.1.0 (OPPO Find X9 Pro 真机精调版)"
           body: |
-            ### 流光影集 (Lumina Folio) — OPPO Find X9 Pro 专属私人摄影作品集 App
-            - **架构**：纯 64 位 `arm64-v8a` · `targetSdkVersion 35` · 100% DCI-P3 广色域无闪烁暗房渲染
-            - **核心特性**：100% 原图字节无损归档、入馆流光金箔礼花与感受手记弹窗、手感 A 三态看图机、真 3D 立体旋转双面相纸、非破坏性自定义水印工坊、拾光抽卡、暗房放映厅、ZIP 无损备份迁移。
-          files: 流光影集_OPPO_FindX9Pro_v1.0.0.apk
+            ### 流光影集 (Lumina Folio) v1.1.0 — OPPO Find X9 Pro (PLG110 / ColorOS 17) 真机实测精调版
+            - **真机硬件与渲染修复**：彻底消除 Chromium GPU Tile 内存超限黑块与 Vulkan 广色域缓冲冲突，空闲态零 GPU 占用；精准桥接 Find X9 Pro 挖孔与手势安全区 (`360dp` 全屏黄金比例排版)。
+            - **看图与 3D 交互升级**：非遮挡三段式沉浸展台（竖幅 4:3/16:9 照片 100% 完整呈现）、独立 Z 轴双面 3D 相纸立体翻面、双层全可见操控台、双列等高瀑布流与纯净哈苏焦段微标。
+          files: 流光影集_OPPO_FindX9Pro_v1.1.0.apk
           make_latest: true

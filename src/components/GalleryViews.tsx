@@ -1,10 +1,37 @@
 import { Aperture, ChevronLeft, ChevronRight, FolderPlus, ImagePlus, Sparkles, Star, Trash2 } from 'lucide-react';
-import { useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { triggerLightHaptic } from '../media/haptics';
-import { getPhotoFocalLabel } from '../storage/library-repo';
+import { isInColorOsEdgeGuard } from '../state/viewer-gesture-machine';
+import { getPhotoFocalLabel, sanitizeImportedTitle } from '../storage/library-repo';
 import type { Album, GalleryViewMode, PhotoItem, WatermarkPreset } from '../types/library';
 import type { TopTab } from './GalleryHeader';
 import { WatermarkFloating } from './WatermarkOverlay';
+
+/**
+ * Greedy shortest-column height balancer so 2-column masonry never leaves one column empty
+ * (fixes Chromium CSS column-count stacking 3/4 portrait cards in column 2).
+ */
+export function distributeMasonryColumns(photos: PhotoItem[]): [PhotoItem[], PhotoItem[]] {
+  const left: PhotoItem[] = [];
+  const right: PhotoItem[] = [];
+  let leftHeight = 0;
+  let rightHeight = 0;
+
+  for (const photo of photos) {
+    const w = Math.max(1, photo.width || 4);
+    const h = Math.max(1, photo.height || 3);
+    const normalizedRatio = Math.min(2.4, Math.max(0.45, h / w)) + 0.08;
+    if (leftHeight <= rightHeight) {
+      left.push(photo);
+      leftHeight += normalizedRatio;
+    } else {
+      right.push(photo);
+      rightHeight += normalizedRatio;
+    }
+  }
+
+  return [left, right];
+}
 
 interface GalleryViewsProps {
   activeTab: TopTab;
@@ -42,13 +69,16 @@ export function GalleryViews({
   onOpenAlbumManager,
 }: GalleryViewsProps) {
   const [deckIndex, setDeckIndex] = useState(0);
+  const deckSwipeRef = useRef<{ id: number; startX: number; startY: number } | null>(null);
+
+  const [leftCol, rightCol] = useMemo(() => distributeMasonryColumns(photos), [photos]);
 
   // Albums Tab View
   if (activeTab === 'albums') {
     return (
       <section className="anim-reveal">
         <div className="row-between" style={{ marginBottom: 14 }}>
-          <span style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
+          <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
             按旅拍、题材或时间策展你的私人影集
           </span>
           <button type="button" className="lg-pill lg-pill-gold" onClick={onOpenAlbumManager}>
@@ -118,7 +148,7 @@ export function GalleryViews({
     return (
       <section className="empty-state lg-surface anim-reveal">
         <div className="empty-aperture lg-surface">
-          <Aperture size={46} strokeWidth={1.35} />
+          <Aperture size={44} strokeWidth={1.35} />
         </div>
         <h2>你的私人暗房展厅已就绪</h2>
         <p>
@@ -126,10 +156,10 @@ export function GalleryViews({
         </p>
         <div className="row" style={{ justifyContent: 'center', marginTop: 6 }}>
           <button type="button" className="btn-primary" onClick={onTriggerImport}>
-            <ImagePlus size={17} /> 从手机相册导入原图
+            <ImagePlus size={16} /> 从手机相册导入原图
           </button>
           <button type="button" className="lg-pill lg-surface" onClick={onLoadSamples}>
-            <Sparkles size={15} color="#fde68a" /> 载入 3 张暗房样片体验
+            <Sparkles size={14} color="#fde68a" /> 载入 3 张暗房样片体验
           </button>
         </div>
       </section>
@@ -147,95 +177,128 @@ export function GalleryViews({
 
   const safeDeckIdx = Math.min(deckIndex, Math.max(0, photos.length - 1));
 
+  const renderMasonryCard = (photo: PhotoItem) => {
+    const url = thumbUrls[photo.id];
+    const focal = getPhotoFocalLabel(photo);
+    const cleanTitle = sanitizeImportedTitle(photo.backNote.title);
+
+    return (
+      <article
+        key={photo.id}
+        className="masonry-card anim-reveal"
+        onClick={() => {
+          void triggerLightHaptic();
+          onSelectPhoto(photo);
+        }}
+      >
+        <div
+          style={{
+            position: 'relative',
+            width: '100%',
+            aspectRatio: `${photo.width || 4} / ${photo.height || 3}`,
+          }}
+        >
+          {url && (
+            <img
+              src={url}
+              alt={cleanTitle || photo.collectionNumber}
+              className="card-media"
+              loading="lazy"
+            />
+          )}
+          {activeWatermark?.enabledInViewer && (
+            <WatermarkFloating
+              preset={activeWatermark}
+              exif={photo.exif}
+              mediaW={170}
+              mediaH={Math.round(170 * ((photo.height || 3) / Math.max(1, photo.width || 4)))}
+            />
+          )}
+        </div>
+
+        {photo.isMasterpiece && (
+          <span className="card-badge">
+            <Star size={10} fill="#fde68a" color="#fde68a" /> 代表作
+          </span>
+        )}
+
+        {cleanTitle ? (
+          <div className="card-title-gradient">
+            <span className="title">{cleanTitle}</span>
+            <span className="meta">{focal ?? photo.collectionNumber}</span>
+          </div>
+        ) : (
+          <span className="card-micro-pill">{focal ?? photo.collectionNumber}</span>
+        )}
+      </article>
+    );
+  };
+
   return (
     <section>
       {hasSamples && (
         <div
           className="row-between lg-surface"
-          style={{ padding: '7px 13px', borderRadius: 14, marginBottom: 12, fontSize: '0.76rem' }}
+          style={{ padding: '7px 12px', borderRadius: 14, marginBottom: 12, fontSize: '0.74rem' }}
         >
-          <span style={{ color: 'var(--text-secondary)' }}>当前包含体验样片，可点击照片体验 3D 翻面</span>
+          <span style={{ color: 'var(--text-secondary)' }}>当前包含体验样片，点照片可 3D 翻面</span>
           <button
             type="button"
             className="lg-pill"
-            style={{ padding: '3px 10px', fontSize: '0.72rem' }}
+            style={{ padding: '3px 9px', fontSize: '0.7rem' }}
             onClick={onClearSamples}
           >
-            <Trash2 size={12} /> 一键清空样片
+            <Trash2 size={12} /> 清空样片
           </button>
         </div>
       )}
 
-      {/* VIEW 1: Uncropped Original Aspect Ratio Masonry */}
+      {/* VIEW 1: Balanced 2-Column Original Aspect Ratio Masonry */}
       {viewMode === 'masonry' && (
-        <div className="masonry-columns">
-          {photos.map((photo, idx) => {
-            const url = thumbUrls[photo.id];
-            const focal = getPhotoFocalLabel(photo);
-            return (
-              <article
-                key={photo.id}
-                className="masonry-card anim-reveal"
-                style={{ animationDelay: `${Math.min(idx * 35, 280)}ms` }}
-                onClick={() => {
-                  void triggerLightHaptic();
-                  onSelectPhoto(photo);
-                }}
-              >
-                <div
-                  style={{
-                    position: 'relative',
-                    width: '100%',
-                    aspectRatio: `${photo.width || 4} / ${photo.height || 3}`,
-                  }}
-                >
-                  {url && (
-                    <img
-                      src={url}
-                      alt={photo.backNote.title || photo.fileName}
-                      className="card-media"
-                      loading="lazy"
-                    />
-                  )}
-                  {activeWatermark?.enabledInViewer && (
-                    <WatermarkFloating
-                      preset={activeWatermark}
-                      exif={photo.exif}
-                      mediaW={240}
-                      mediaH={Math.round(240 * ((photo.height || 3) / (photo.width || 4)))}
-                    />
-                  )}
-                </div>
-
-                {photo.isMasterpiece && (
-                  <span className="card-badge lg-surface">
-                    <Star size={10} fill="#fde68a" color="#fde68a" /> 代表作
-                  </span>
-                )}
-
-                <div className="card-caption lg-surface">
-                  <span className="title">{photo.backNote.title || photo.collectionNumber}</span>
-                  <span className="meta">{focal ?? photo.collectionNumber}</span>
-                </div>
-              </article>
-            );
-          })}
+        <div className="masonry-grid-2col">
+          <div className="masonry-col">{leftCol.map(renderMasonryCard)}</div>
+          <div className="masonry-col">{rightCol.map(renderMasonryCard)}</div>
         </div>
       )}
 
-      {/* VIEW 2: 3D Stacked Album Deck */}
+      {/* VIEW 2: 3D Stacked Album Deck (with horizontal finger-swipe) */}
       {viewMode === 'deck3d' && (
         <div className="anim-reveal">
-          <div className="deck-stage">
+          <div
+            className="deck-stage"
+            onPointerDown={(e) => {
+              const vw = window.innerWidth || 360;
+              if (isInColorOsEdgeGuard(e.clientX, vw)) return;
+              deckSwipeRef.current = { id: e.pointerId, startX: e.clientX, startY: e.clientY };
+            }}
+            onPointerUp={(e) => {
+              const st = deckSwipeRef.current;
+              deckSwipeRef.current = null;
+              if (!st || st.id !== e.pointerId) return;
+              const dx = e.clientX - st.startX;
+              const dy = e.clientY - st.startY;
+              if (Math.abs(dx) >= 36 && Math.abs(dx) > Math.abs(dy)) {
+                void triggerLightHaptic();
+                if (dx < 0) {
+                  setDeckIndex((i) => Math.min(photos.length - 1, i + 1));
+                } else {
+                  setDeckIndex((i) => Math.max(0, i - 1));
+                }
+              }
+            }}
+            onPointerCancel={() => {
+              deckSwipeRef.current = null;
+            }}
+          >
             {photos.map((photo, idx) => {
               const offset = idx - safeDeckIdx;
               if (Math.abs(offset) > 3) return null;
               const url = thumbUrls[photo.id];
               const isPortrait = (photo.height || 1) > (photo.width || 1);
-              const cardW = isPortrait ? 'min(72vw, 310px)' : 'min(84vw, 390px)';
+              const cardW = isPortrait ? 'min(64vw, 250px)' : 'min(82vw, 330px)';
               const aspect = `${photo.width || 4} / ${photo.height || 3}`;
-              const tx = offset * 38;
-              const tz = -Math.abs(offset) * 95;
+              const tx = offset * 34;
+              const tz = -Math.abs(offset) * 90;
               const ry = offset * -14;
               const opacity = offset === 0 ? 1 : Math.max(0.22, 0.78 - Math.abs(offset) * 0.22);
 
@@ -245,6 +308,7 @@ export function GalleryViews({
                   className="deck-card"
                   style={{
                     width: cardW,
+                    maxHeight: 'min(48vh, 410px)',
                     aspectRatio: aspect,
                     zIndex: 20 - Math.abs(offset),
                     opacity,
@@ -259,7 +323,12 @@ export function GalleryViews({
                     }
                   }}
                 >
-                  {url && <img src={url} alt={photo.backNote.title || photo.fileName} />}
+                  {url && (
+                    <img
+                      src={url}
+                      alt={sanitizeImportedTitle(photo.backNote.title) || photo.collectionNumber}
+                    />
+                  )}
                 </div>
               );
             })}
@@ -267,12 +336,15 @@ export function GalleryViews({
 
           {photos[safeDeckIdx] && (
             <div className="deck-meta">
-              <h3>{photos[safeDeckIdx].backNote.title || photos[safeDeckIdx].collectionNumber}</h3>
+              <h3>
+                {sanitizeImportedTitle(photos[safeDeckIdx].backNote.title) ||
+                  photos[safeDeckIdx].collectionNumber}
+              </h3>
               <p>
                 {photos[safeDeckIdx].collectionNumber} ·{' '}
-                {getPhotoFocalLabel(photos[safeDeckIdx]) ?? 'RAW ORIGINAL'} · 点中央进入 3D 双面检视
+                {getPhotoFocalLabel(photos[safeDeckIdx]) ?? 'RAW ORIGINAL'} · 左右滑动切卡 / 点中央 3D 检视
               </p>
-              <div className="row" style={{ justifyContent: 'center', marginTop: 12 }}>
+              <div className="row" style={{ justifyContent: 'center', marginTop: 10 }}>
                 <button
                   type="button"
                   className="lg-pill lg-surface"

@@ -180,15 +180,29 @@ export async function renderWatermarkedBlob(
       ctx.fillRect(0, 0, layout.canvasWidth, layout.canvasHeight);
       ctx.drawImage(source, 0, 0, layout.photoDrawRect.w, layout.photoDrawRect.h);
 
-      const padX = Math.round(layout.canvasWidth * 0.045);
+      const padX = Math.round(layout.canvasWidth * 0.042);
       const centerY = layout.photoDrawRect.h + layout.barHeight / 2;
-      const titleSize = Math.max(18, Math.round(layout.barHeight * 0.24));
-      const subSize = Math.max(14, Math.round(layout.barHeight * 0.19));
+      const rightSummary = [caption.exifLine, caption.dateLine].filter(Boolean).join('  ');
+
+      let titleSize = Math.max(16, Math.round(layout.barHeight * 0.22));
+      let subSize = Math.max(12, Math.round(layout.barHeight * 0.175));
+      const dotOffset = Math.round(titleSize * 0.85);
+      const availWidth = layout.canvasWidth - padX * 2 - dotOffset - 24;
 
       ctx.save();
       ctx.globalAlpha = Math.max(0.2, Math.min(1, preset.opacity));
 
-      // Subtle Hasselblad/Leica accent dot
+      // Auto-shrink font size if combined left + right text exceeds available bar width
+      ctx.font = `600 ${titleSize}px "SF Pro Display", "Segoe UI", system-ui, sans-serif`;
+      const leftW = ctx.measureText(caption.primaryLine).width;
+      ctx.font = `500 ${subSize}px "SF Mono", Consolas, monospace`;
+      const rightW = rightSummary ? ctx.measureText(rightSummary).width : 0;
+      if (leftW + rightW > availWidth && leftW + rightW > 0) {
+        const fitScale = Math.max(0.58, availWidth / (leftW + rightW));
+        titleSize = Math.max(12, Math.round(titleSize * fitScale));
+        subSize = Math.max(10, Math.round(subSize * fitScale));
+      }
+
       ctx.fillStyle = '#f59e0b';
       ctx.beginPath();
       ctx.arc(padX, centerY, Math.max(4, Math.round(titleSize * 0.22)), 0, Math.PI * 2);
@@ -198,14 +212,14 @@ export async function renderWatermarkedBlob(
       ctx.font = `600 ${titleSize}px "SF Pro Display", "Segoe UI", system-ui, sans-serif`;
       ctx.textBaseline = 'middle';
       ctx.textAlign = 'left';
-      ctx.fillText(caption.primaryLine, padX + Math.round(titleSize * 0.8), centerY);
+      const maxLeftW = rightSummary ? Math.round(availWidth * 0.44) : availWidth;
+      ctx.fillText(caption.primaryLine, padX + Math.round(titleSize * 0.8), centerY, maxLeftW);
 
-      const rightSummary = [caption.exifLine, caption.dateLine].filter(Boolean).join('   ');
       if (rightSummary) {
-        ctx.fillStyle = isDark ? 'rgba(248,250,252,0.72)' : 'rgba(17,24,39,0.68)';
+        ctx.fillStyle = isDark ? 'rgba(248,250,252,0.75)' : 'rgba(17,24,39,0.72)';
         ctx.font = `500 ${subSize}px "SF Mono", Consolas, monospace`;
         ctx.textAlign = 'right';
-        ctx.fillText(rightSummary, layout.canvasWidth - padX, centerY);
+        ctx.fillText(rightSummary, layout.canvasWidth - padX, centerY, Math.round(availWidth * 0.54));
       }
       ctx.restore();
     } else {

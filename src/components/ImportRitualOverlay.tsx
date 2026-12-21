@@ -2,6 +2,7 @@ import { ChevronLeft, ChevronRight, Sparkles, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useBackHandler } from '../state/back-stack';
 import type { ImportRitualState } from '../state/use-library-store';
+import { sanitizeImportedTitle } from '../storage/library-repo';
 import type { BackFontFamily, BackInkColor, BackSideNote } from '../types/library';
 
 interface ImportRitualOverlayProps {
@@ -46,7 +47,7 @@ export function ImportRitualOverlay({
     setApplyToAllBatch(false);
     const first = ritual.importedPhotos[0];
     if (first) {
-      setTitle(first.backNote.title || '');
+      setTitle(sanitizeImportedTitle(first.backNote.title));
       setLocationText(first.backNote.locationText || '');
       setContent(first.backNote.content || '');
       setFontFamily(first.backNote.fontFamily || 'serif-cn');
@@ -95,7 +96,7 @@ export function ImportRitualOverlay({
     const target = photos[nextIdx];
     if (!target) return;
     setActiveIdx(nextIdx);
-    setTitle(target.backNote.title || '');
+    setTitle(sanitizeImportedTitle(target.backNote.title));
     setLocationText(target.backNote.locationText || '');
     setContent(target.backNote.content || '');
   };

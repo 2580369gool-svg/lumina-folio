@@ -83,7 +83,7 @@ export function App({ fsOverride, previewOverride }: AppProps) {
         ref={fileInputRef}
         data-testid="raw-photo-input"
         type="file"
-        accept="image/*,.heic,.heif,.dng"
+        accept="image/*"
         multiple
         style={{ display: 'none' }}
         onChange={(e) => {

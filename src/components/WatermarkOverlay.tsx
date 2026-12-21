@@ -19,9 +19,9 @@ interface BarProps {
 export function WatermarkBar({ preset, exif, width, height }: BarProps) {
   const caption = buildWatermarkCaption(exif, preset);
   const isDark = preset.barTheme === 'dark';
-  const titlePx = Math.max(8, Math.round(height * 0.24));
-  const subPx = Math.max(7, Math.round(height * 0.19));
-  const pad = Math.round(width * 0.045);
+  const titlePx = Math.max(7, Math.round(height * 0.2));
+  const subPx = Math.max(6.5, Math.round(height * 0.165));
+  const pad = Math.max(8, Math.round(width * 0.038));
   return (
     <div
       className="wm-bar"
@@ -34,8 +34,8 @@ export function WatermarkBar({ preset, exif, width, height }: BarProps) {
         opacity: Math.max(0.2, Math.min(1, preset.opacity)),
       }}
     >
-      <div style={{ display: 'flex', alignItems: 'center', gap: Math.round(titlePx * 0.5), minWidth: 0 }}>
-        <span className="wm-dot" style={{ width: titlePx * 0.42, height: titlePx * 0.42 }} />
+      <div style={{ display: 'flex', alignItems: 'center', gap: Math.round(titlePx * 0.45), minWidth: 0, flex: '1 1 38%' }}>
+        <span className="wm-dot" style={{ width: Math.max(3, titlePx * 0.4), height: Math.max(3, titlePx * 0.4) }} />
         <span
           style={{
             fontWeight: 600,
@@ -53,10 +53,15 @@ export function WatermarkBar({ preset, exif, width, height }: BarProps) {
           fontFamily: "'JetBrains Mono', monospace",
           fontSize: subPx,
           whiteSpace: 'nowrap',
-          opacity: 0.72,
+          overflow: 'hidden',
+          textOverflow: 'ellipsis',
+          opacity: 0.76,
+          flexShrink: 1,
+          maxWidth: '60%',
+          textAlign: 'right',
         }}
       >
-        {[caption.exifLine, caption.dateLine].filter(Boolean).join('   ')}
+        {[caption.exifLine, caption.dateLine].filter(Boolean).join(' · ')}
       </span>
     </div>
   );

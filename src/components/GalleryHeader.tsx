@@ -40,68 +40,71 @@ export function GalleryHeader({
 
   return (
     <header className="gallery-header">
-      <div className="header-top">
-        <div>
+      {/* Row 1: Pure Brand Title + Darkroom Slideshow Trigger (Never wraps on 360dp) */}
+      <div className="header-brand-row">
+        <div style={{ minWidth: 0 }}>
           <div className="gallery-eyebrow">{settings.gallerySubtitle || 'PRIVATE DARKROOM'}</div>
           <h1 className="gallery-title">{settings.galleryTitle || '流光影集'}</h1>
-          <div className="gallery-byline">
-            <span>{settings.photographerName || '私人摄影馆藏'}</span>
-            <span className="dot" />
-            <span>{photoCount} 幅原图馆藏</span>
-          </div>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          {photoCount > 0 && (
-            <button
-              type="button"
-              className="lg-pill lg-surface"
-              title="暗房放映厅"
-              onClick={() => {
-                void triggerLightHaptic();
-                onStartSlideshow();
-              }}
-            >
-              <Play size={14} />
-              <span>放映</span>
-            </button>
-          )}
+        {photoCount > 0 && (
+          <button
+            type="button"
+            className="lg-pill lg-surface"
+            title="暗房放映厅"
+            onClick={() => {
+              void triggerLightHaptic();
+              onStartSlideshow();
+            }}
+          >
+            <Play size={13} />
+            <span>放映</span>
+          </button>
+        )}
+      </div>
 
-          <div className="view-switch lg-surface" role="group" aria-label="展厅视图切换">
-            <button
-              type="button"
-              className={viewMode === 'masonry' ? 'active' : ''}
-              title="原比例瀑布流"
-              onClick={() => {
-                void triggerLightHaptic();
-                onViewModeChange('masonry');
-              }}
-            >
-              <LayoutGrid size={16} />
-            </button>
-            <button
-              type="button"
-              className={viewMode === 'deck3d' ? 'active' : ''}
-              title="3D 堆叠画册流"
-              onClick={() => {
-                void triggerLightHaptic();
-                onViewModeChange('deck3d');
-              }}
-            >
-              <Layers size={16} />
-            </button>
-            <button
-              type="button"
-              className={viewMode === 'contactSheet' ? 'active' : ''}
-              title="暗房接触底片表"
-              onClick={() => {
-                void triggerLightHaptic();
-                onViewModeChange('contactSheet');
-              }}
-            >
-              <Grid3X3 size={16} />
-            </button>
-          </div>
+      {/* Row 2: Photographer Byline + 3-View Switcher */}
+      <div className="header-toolbar-row">
+        <div className="gallery-byline">
+          <span>{settings.photographerName || '私人摄影馆藏'}</span>
+          <span className="dot" />
+          <span>{photoCount} 幅原图馆藏</span>
+        </div>
+
+        <div className="view-switch lg-surface" role="group" aria-label="展厅视图切换">
+          <button
+            type="button"
+            className={viewMode === 'masonry' ? 'active' : ''}
+            title="原比例瀑布流"
+            onClick={() => {
+              void triggerLightHaptic();
+              onViewModeChange('masonry');
+            }}
+          >
+            <LayoutGrid size={15} />
+          </button>
+          <button
+            type="button"
+            className={viewMode === 'deck3d' ? 'active' : ''}
+            title="3D 堆叠画册流"
+            onClick={() => {
+              void triggerLightHaptic();
+              onViewModeChange('deck3d');
+            }}
+          >
+            <Layers size={15} />
+          </button>
+          <button
+            type="button"
+            className={viewMode === 'contactSheet' ? 'active' : ''}
+            title="暗房接触底片表"
+            onClick={() => {
+              void triggerLightHaptic();
+              onViewModeChange('contactSheet');
+            }}
+          >
+            <Grid3X3 size={15} />
+          </button>
         </div>
       </div>
 
@@ -115,7 +118,7 @@ export function GalleryHeader({
             onTabChange('gallery');
           }}
         >
-          <Sparkles size={14} />
+          <Sparkles size={13} />
           <span>精选展厅</span>
         </button>
         <button
@@ -126,8 +129,8 @@ export function GalleryHeader({
             onTabChange('albums');
           }}
         >
-          <FolderHeart size={14} />
-          <span>专题影集 {albums.length > 0 ? `(${albums.length})` : ''}</span>
+          <FolderHeart size={13} />
+          <span>专题影集{albums.length > 0 ? ` (${albums.length})` : ''}</span>
         </button>
         <button
           type="button"
@@ -137,35 +140,35 @@ export function GalleryHeader({
             onTabChange('facets');
           }}
         >
-          <Camera size={14} />
-          <span>器材与快筛</span>
+          <Camera size={13} />
+          <span>器材快筛</span>
         </button>
       </div>
 
       {/* Active Album Banner */}
       {activeAlbum && (
-        <div className="row-between lg-surface" style={{ padding: '8px 14px', borderRadius: 16 }}>
-          <div style={{ fontSize: '0.8rem' }}>
-            <span style={{ color: 'var(--text-muted)' }}>当前专题：</span>
+        <div className="row-between lg-surface" style={{ padding: '8px 12px', borderRadius: 16 }}>
+          <div style={{ fontSize: '0.78rem', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            <span style={{ color: 'var(--text-muted)' }}>专题：</span>
             <strong style={{ color: 'var(--accent-gold)' }}>{activeAlbum.name}</strong>
           </div>
-          <div className="row">
-            <button type="button" className="lg-pill" style={{ padding: '4px 10px', fontSize: '0.72rem' }} onClick={onOpenAlbumManager}>
+          <div className="row" style={{ flexShrink: 0 }}>
+            <button type="button" className="lg-pill" style={{ padding: '4px 9px', fontSize: '0.71rem' }} onClick={onOpenAlbumManager}>
               管理影集
             </button>
             <button
               type="button"
               className="lg-pill"
-              style={{ padding: '4px 10px', fontSize: '0.72rem' }}
+              style={{ padding: '4px 9px', fontSize: '0.71rem' }}
               onClick={() => onFilterChange({ ...filter, albumId: undefined })}
             >
-              <X size={12} /> 全部作品
+              <X size={12} /> 全部
             </button>
           </div>
         </div>
       )}
 
-      {/* EXIF Quick-Filter Chips (shown in facets tab or whenever filters/facets exist) */}
+      {/* EXIF Quick-Filter Chips */}
       {(activeTab === 'facets' || hasAnyFilter || facets.focalLengths.length > 0) && photoCount > 0 && (
         <div className="chip-row hide-scrollbar">
           {hasAnyFilter && (
@@ -174,7 +177,7 @@ export function GalleryHeader({
               className="lg-pill lg-pill-gold"
               onClick={() => onFilterChange({})}
             >
-              <X size={13} /> 重置筛选
+              <X size={12} /> 重置
             </button>
           )}
 
@@ -185,8 +188,8 @@ export function GalleryHeader({
               onFilterChange({ ...filter, onlyMasterpiece: filter.onlyMasterpiece ? undefined : true })
             }
           >
-            <Star size={13} fill={filter.onlyMasterpiece ? '#fde68a' : 'none'} color="#fde68a" />
-            <span>代表作 {facets.masterpieceCount > 0 ? `(${facets.masterpieceCount})` : ''}</span>
+            <Star size={12} fill={filter.onlyMasterpiece ? '#fde68a' : 'none'} color="#fde68a" />
+            <span>代表作{facets.masterpieceCount > 0 ? ` (${facets.masterpieceCount})` : ''}</span>
           </button>
 
           {facets.focalLengths.length > 0 && <span className="chip-label">焦段</span>}
@@ -199,7 +202,7 @@ export function GalleryHeader({
                 onFilterChange({ ...filter, focalLength: filter.focalLength === fl ? undefined : fl })
               }
             >
-              <Film size={12} />
+              <Film size={11} />
               <span>{fl}</span>
             </button>
           ))}
@@ -215,7 +218,7 @@ export function GalleryHeader({
                   onFilterChange({ ...filter, cameraModel: filter.cameraModel === cam ? undefined : cam })
                 }
               >
-                <Camera size={12} />
+                <Camera size={11} />
                 <span>{cam}</span>
               </button>
             ))}

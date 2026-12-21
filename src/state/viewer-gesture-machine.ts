@@ -1,6 +1,6 @@
 import type { ViewerMode } from '../types/library';
 
-export const EDGE_GUARD_PX = 28;
+export const EDGE_GUARD_PX = 32;
 export const ZOOM_LOCK_THRESHOLD = 1.05;
 export const MAX_ZOOM_SCALE = 5;
 export const FLIP_SNAP_DEG = 90;

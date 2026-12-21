@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { getPhotoFocalLabel } from '../storage/library-repo';
+import { getPhotoFocalLabel, sanitizeImportedTitle } from '../storage/library-repo';
 import { useBackHandler } from '../state/back-stack';
 import type { PhotoItem } from '../types/library';
 import { AmbientBackdrop } from './AmbientBackdrop';
@@ -56,7 +56,11 @@ export function DarkroomSlideshow({
       </div>
 
       <div className="darkroom-caption">
-        {[current.backNote.title || current.collectionNumber, focal, current.backNote.locationText]
+        {[
+          sanitizeImportedTitle(current.backNote.title) || current.collectionNumber,
+          focal,
+          current.backNote.locationText,
+        ]
           .filter(Boolean)
           .join('  ·  ')}
       </div>
