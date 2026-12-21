@@ -1,4 +1,6 @@
 import 'fake-indexeddb/auto';
+import fs from 'node:fs';
+import path from 'node:path';
 import { cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { AmbientBackdrop } from '../src/components/AmbientBackdrop';
@@ -66,5 +68,12 @@ describe('OPPO Find X9 Pro (PLG110 / ColorOS 17) Real-Device Bug Regressions', (
 
   it('4. ColorOS 17 side-back gesture guard covers full 30dp (32px) hardware inset measured on PLG110', () => {
     expect(EDGE_GUARD_PX).toBeGreaterThanOrEqual(32);
+  });
+
+  it('5. Root CSS never traps vertical touch scrolling on #root or body with overflow-x:hidden + overscroll-behavior-y:none', () => {
+    const css = fs.readFileSync(path.resolve('src/styles/liquid-glass.css'), 'utf8');
+    expect(css).not.toMatch(/html,\s*body,\s*#root\s*\{[^}]*overflow-x:\s*hidden/s);
+    expect(css).not.toContain('overscroll-behavior-y: none');
+    expect(css).toMatch(/#root\s*\{[^}]*overflow:\s*visible/s);
   });
 });

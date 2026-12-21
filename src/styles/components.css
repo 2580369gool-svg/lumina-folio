@@ -122,6 +122,7 @@
   display: flex;
   gap: 7px;
   overflow-x: auto;
+  touch-action: pan-x pan-y;
   padding: 2px 1px;
 }
 .chip-row > * {
@@ -141,6 +142,9 @@
   width: 100%;
   height: auto;
   background: rgba(255, 255, 255, 0.03);
+  pointer-events: none;
+  -webkit-user-drag: none;
+  user-select: none;
 }
 
 .card-micro-pill {
@@ -210,6 +214,8 @@
   background: #0b0c10;
   border: 1px solid rgba(251, 191, 36, 0.24);
   padding: 5px 5px 18px;
+  touch-action: pan-y;
+  user-select: none;
 }
 .contact-cell img {
   width: 100%;
@@ -217,6 +223,8 @@
   object-fit: cover;
   border-radius: 2px;
   display: block;
+  pointer-events: none;
+  -webkit-user-drag: none;
 }
 .contact-cell .frame-no {
   position: absolute;
@@ -718,6 +726,7 @@
   display: flex;
   align-items: flex-end;
   justify-content: center;
+  overscroll-behavior: contain;
   animation: fadeIn 0.2s ease both;
 }
 .sheet-panel {
@@ -918,12 +927,16 @@
   cursor: pointer;
   border: 0.5px solid rgba(255, 255, 255, 0.22);
   background: linear-gradient(145deg, #1f2333, #0b0d14);
+  touch-action: pan-y;
+  user-select: none;
 }
 .album-tile img {
   width: 100%;
   height: 100%;
   object-fit: cover;
   display: block;
+  pointer-events: none;
+  -webkit-user-drag: none;
 }
 .album-tile .album-label {
   position: absolute;

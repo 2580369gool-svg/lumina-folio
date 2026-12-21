@@ -112,7 +112,7 @@ export function GalleryViews({
                   }}
                 >
                   {coverUrl ? (
-                    <img src={coverUrl} alt={alb.name} loading="lazy" />
+                    <img src={coverUrl} alt={alb.name} loading="lazy" draggable={false} />
                   ) : (
                     <div
                       style={{
@@ -204,6 +204,7 @@ export function GalleryViews({
               alt={cleanTitle || photo.collectionNumber}
               className="card-media"
               loading="lazy"
+              draggable={false}
             />
           )}
           {activeWatermark?.enabledInViewer && (
@@ -327,6 +328,7 @@ export function GalleryViews({
                     <img
                       src={url}
                       alt={sanitizeImportedTitle(photo.backNote.title) || photo.collectionNumber}
+                      draggable={false}
                     />
                   )}
                 </div>
@@ -384,7 +386,7 @@ export function GalleryViews({
                   onSelectPhoto(photo);
                 }}
               >
-                {url && <img src={url} alt={photo.collectionNumber} loading="lazy" />}
+                {url && <img src={url} alt={photo.collectionNumber} loading="lazy" draggable={false} />}
                 <span className="frame-no">{photo.collectionNumber}</span>
                 {photo.isMasterpiece && (
                   <span className="frame-star">
