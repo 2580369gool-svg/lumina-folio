@@ -1,0 +1,121 @@
+name: Build OPPO Find X9 Pro Signed APK
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-android-apk:
+    name: Build & Sign arm64-v8a Release APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Setup Temurin JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+          cache: 'gradle'
+
+      - name: Install dependencies & verify test suite
+        run: |
+          npm ci
+          if [ -f node_modules/esbuild/install.js ]; then node node_modules/esbuild/install.js; fi
+          npm test
+
+      - name: Build production web bundle & sync Capacitor Android
+        run: |
+          npm run build
+          node scripts/generate-icons.mjs
+          npx cap sync android
+
+      - name: Prepare persistent Release Keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.LUMINA_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.LUMINA_KEYSTORE_PASSWORD }}
+          K_ALIAS: ${{ secrets.LUMINA_KEY_ALIAS }}
+          K_PASS: ${{ secrets.LUMINA_KEY_PASSWORD }}
+        run: |
+          KS_FILE="$RUNNER_TEMP/lumina-release.p12"
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "Using persistent Release Keystore from GitHub Secrets."
+            echo "$KEYSTORE_B64" | tr -d '\r\n ' | base64 -d > "$KS_FILE"
+            echo "LUMINA_KEYSTORE_PATH=$KS_FILE" >> "$GITHUB_ENV"
+            echo "LUMINA_KEYSTORE_PASSWORD=$KS_PASS" >> "$GITHUB_ENV"
+            echo "LUMINA_KEY_ALIAS=$K_ALIAS" >> "$GITHUB_ENV"
+            echo "LUMINA_KEY_PASSWORD=$K_PASS" >> "$GITHUB_ENV"
+          else
+            echo "::warning::LUMINA_KEYSTORE_BASE64 secret not found; generating ephemeral PKCS12 keystore."
+            FALLBACK_PASS="LuminaFolioRelease2026"
+            keytool -genkeypair -v \
+              -storetype PKCS12 \
+              -keystore "$KS_FILE" \
+              -alias lumina \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -storepass "$FALLBACK_PASS" \
+              -keypass "$FALLBACK_PASS" \
+              -dname "CN=Lumina Folio, OU=Darkroom, O=Personal Portfolio, L=Shanghai, ST=SH, C=CN"
+            echo "LUMINA_KEYSTORE_PATH=$KS_FILE" >> "$GITHUB_ENV"
+            echo "LUMINA_KEYSTORE_PASSWORD=$FALLBACK_PASS" >> "$GITHUB_ENV"
+            echo "LUMINA_KEY_ALIAS=lumina" >> "$GITHUB_ENV"
+            echo "LUMINA_KEY_PASSWORD=$FALLBACK_PASS" >> "$GITHUB_ENV"
+          fi
+
+      - name: Assemble signed arm64-v8a Release APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon
+
+      - name: Verify APK cryptographic signature & package artifact
+        run: |
+          RAW_APK=$(find android/app/build/outputs/apk/release -name "*.apk" | head -n 1)
+          if [ -z "$RAW_APK" ]; then
+            echo "Error: No APK found in release output!"
+            exit 1
+          fi
+          OUT_APK="流光影集_OPPO_FindX9Pro_v1.0.0.apk"
+          cp "$RAW_APK" "$OUT_APK"
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name "apksigner" | sort -V | tail -n 1)
+          "$APKSIGNER" verify --verbose "$OUT_APK"
+          ls -lh "$OUT_APK"
+
+      - name: Cleanup temporary keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/lumina-release.p12"
+
+      - name: Upload signed APK to Workflow Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: lumina-folio-release-apk
+          path: 流光影集_OPPO_FindX9Pro_v1.0.0.apk
+          if-no-files-found: error
+
+      - name: Publish latest APK to GitHub Release
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0
+          name: "流光影集 Lumina Folio v1.0.0 (OPPO Find X9 Pro / ColorOS 17)"
+          body: |
+            ### 流光影集 (Lumina Folio) — OPPO Find X9 Pro 专属私人摄影作品集 App
+            - **架构**：纯 64 位 `arm64-v8a` · `targetSdkVersion 35` · 100% DCI-P3 广色域无闪烁暗房渲染
+            - **核心特性**：100% 原图字节无损归档、入馆流光金箔礼花与感受手记弹窗、手感 A 三态看图机、真 3D 立体旋转双面相纸、非破坏性自定义水印工坊、拾光抽卡、暗房放映厅、ZIP 无损备份迁移。
+          files: 流光影集_OPPO_FindX9Pro_v1.0.0.apk
+          make_latest: true

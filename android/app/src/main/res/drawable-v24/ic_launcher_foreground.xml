@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Outer Liquid Glass Specular Ring -->
+    <path
+        android:pathData="M54,24 A30,30 0 1,1 53.99,24 Z"
+        android:strokeWidth="2.4"
+        android:fillColor="#14FFFFFF">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:type="linear"
+                android:startX="26"
+                android:startY="24"
+                android:endX="82"
+                android:endY="84">
+                <item android:offset="0.0" android:color="#E6FFFFFF" />
+                <item android:offset="0.45" android:color="#80FDE68A" />
+                <item android:offset="1.0" android:color="#8038BDF8" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Warm Golden Aperture Inner Glow Ring -->
+    <path
+        android:pathData="M54,33 A21,21 0 1,1 53.99,33 Z"
+        android:strokeWidth="3.2"
+        android:fillColor="#1AF59E0B">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:type="linear"
+                android:startX="33"
+                android:startY="33"
+                android:endX="75"
+                android:endY="75">
+                <item android:offset="0.0" android:color="#FFFDE68A" />
+                <item android:offset="0.6" android:color="#FFF59E0B" />
+                <item android:offset="1.0" android:color="#FF7DD3FC" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Aperture Lens Blades & Specular Caustic Highlight -->
+    <path
+        android:pathData="M54,43 A11,11 0 1,1 53.99,43 Z"
+        android:fillColor="#FF07090F"
+        android:strokeColor="#B3FFFFFF"
+        android:strokeWidth="1.2" />
+
+    <path
+        android:pathData="M48,47 A3.2,3.2 0 1,1 47.99,47 Z"
+        android:fillColor="#D9FFFFFF" />
+
+    <path
+        android:pathData="M61,59 A1.8,1.8 0 1,1 60.99,59 Z"
+        android:fillColor="#CCFDE68A" />
+</vector>
