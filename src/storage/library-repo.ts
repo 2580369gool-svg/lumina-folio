@@ -1,0 +1,319 @@
+import { buildPreviewAndPalette, formatFocalLengthLabel, parseExifFromBytes } from '../media/exif-palette';
+import {
+  DEFAULT_APP_SETTINGS,
+  DEFAULT_BACK_SIDE_NOTE,
+  DEFAULT_WATERMARK_PRESETS,
+  type Album,
+  type AppSettings,
+  type BackSideNote,
+  type GalleryFilter,
+  type LibrarySnapshot,
+  type PhotoItem,
+  type RawPhotoInput,
+  type WatermarkPreset,
+} from '../types/library';
+import type { FsAdapter } from './platform-fs';
+
+export const LIBRARY_METADATA_PATH = 'metadata/library.json';
+
+export interface LibraryRepoOptions {
+  previewBuilder?: typeof buildPreviewAndPalette;
+  exifParser?: typeof parseExifFromBytes;
+}
+
+function makeId(prefix: string): string {
+  const rand = Math.random().toString(36).slice(2, 10);
+  return `${prefix}_${Date.now().toString(36)}_${rand}`;
+}
+
+function guessExtension(fileName: string, mimeType: string): string {
+  const match = /\.([a-zA-Z0-9]{2,5})$/.exec(fileName.trim());
+  if (match) return match[1].toLowerCase();
+  if (mimeType.includes('png')) return 'png';
+  if (mimeType.includes('webp')) return 'webp';
+  if (mimeType.includes('heic')) return 'heic';
+  if (mimeType.includes('heif')) return 'heif';
+  return 'jpg';
+}
+
+export function createEmptyLibrarySnapshot(): LibrarySnapshot {
+  return {
+    version: 1,
+    nextCollectionSeq: 1,
+    photos: [],
+    albums: [],
+    watermarkPresets: DEFAULT_WATERMARK_PRESETS.map((p) => ({ ...p })),
+    settings: { ...DEFAULT_APP_SETTINGS },
+  };
+}
+
+export class LibraryRepository {
+  private readonly fs: FsAdapter;
+  private readonly previewBuilder: typeof buildPreviewAndPalette;
+  private readonly exifParser: typeof parseExifFromBytes;
+  private cache: LibrarySnapshot | null = null;
+
+  constructor(fs: FsAdapter, options?: LibraryRepoOptions) {
+    this.fs = fs;
+    this.previewBuilder = options?.previewBuilder ?? buildPreviewAndPalette;
+    this.exifParser = options?.exifParser ?? parseExifFromBytes;
+  }
+
+  async loadSnapshot(forceReload = false): Promise<LibrarySnapshot> {
+    if (this.cache && !forceReload) {
+      return structuredClone(this.cache);
+    }
+    const stored = await this.fs.readJson<LibrarySnapshot>(LIBRARY_METADATA_PATH);
+    if (!stored || typeof stored !== 'object' || !Array.isArray(stored.photos)) {
+      const fresh = createEmptyLibrarySnapshot();
+      this.cache = fresh;
+      return structuredClone(fresh);
+    }
+    const hydrated: LibrarySnapshot = {
+      version: stored.version ?? 1,
+      nextCollectionSeq: stored.nextCollectionSeq ?? stored.photos.length + 1,
+      photos: stored.photos,
+      albums: Array.isArray(stored.albums) ? stored.albums : [],
+      watermarkPresets:
+        Array.isArray(stored.watermarkPresets) && stored.watermarkPresets.length > 0
+          ? stored.watermarkPresets
+          : DEFAULT_WATERMARK_PRESETS.map((p) => ({ ...p })),
+      settings: { ...DEFAULT_APP_SETTINGS, ...(stored.settings ?? {}) },
+    };
+    this.cache = hydrated;
+    return structuredClone(hydrated);
+  }
+
+  private async persist(snapshot: LibrarySnapshot): Promise<void> {
+    this.cache = structuredClone(snapshot);
+    await this.fs.writeJson(LIBRARY_METADATA_PATH, snapshot);
+  }
+
+  async importOriginalPhoto(input: RawPhotoInput): Promise<PhotoItem> {
+    const snap = await this.loadSnapshot();
+    const id = makeId('photo');
+    const ext = guessExtension(input.fileName, input.mimeType);
+    const originalPath = `originals/${id}.${ext}`;
+    const thumbPath = `thumbs/${id}.jpg`;
+
+    // 1. Write 100% untouched raw bytes first
+    await this.fs.writeBinary(originalPath, input.bytes);
+
+    // 2. Parse EXIF & build lightweight 1440px preview + ambient 3-color palette
+    const parsedExif = await this.exifParser(input.bytes);
+    const exif = { ...parsedExif, ...(input.exifOverride ?? {}) };
+    const preview = await this.previewBuilder(input.bytes, input.mimeType, exif.orientation);
+    await this.fs.writeBinary(thumbPath, preview.thumbBytes);
+
+    const seq = snap.nextCollectionSeq;
+    const collectionNumber = `NO.${String(seq).padStart(3, '0')}`;
+    const now = Date.now();
+    const baseTitle = input.fileName.replace(/\.[^.]+$/, '');
+
+    const backNote: BackSideNote = {
+      ...DEFAULT_BACK_SIDE_NOTE,
+      title: input.initialNote?.title ?? baseTitle,
+      ...input.initialNote,
+    };
+
+    const item: PhotoItem = {
+      id,
+      collectionNumber,
+      fileName: input.fileName,
+      mimeType: input.mimeType || 'image/jpeg',
+      byteSize: input.bytes.byteLength,
+      width: preview.width,
+      height: preview.height,
+      originalPath,
+      thumbPath,
+      importedAt: now,
+      capturedAt: exif.capturedAt ?? now,
+      exif,
+      palette: preview.palette,
+      albumIds: input.albumIds ? [...input.albumIds] : [],
+      rating: 5,
+      isMasterpiece: false,
+      framingMode: snap.settings.defaultFramingMode,
+      backNote,
+      isSample: input.isSample,
+    };
+
+    snap.nextCollectionSeq = seq + 1;
+    snap.photos.unshift(item);
+
+    // Auto-assign album cover if target album has none yet
+    if (item.albumIds.length > 0) {
+      for (const alb of snap.albums) {
+        if (item.albumIds.includes(alb.id) && !alb.coverPhotoId) {
+          alb.coverPhotoId = item.id;
+        }
+      }
+    }
+
+    await this.persist(snap);
+    return structuredClone(item);
+  }
+
+  async updatePhotoNote(photoId: string, patch: Partial<BackSideNote>): Promise<PhotoItem> {
+    const snap = await this.loadSnapshot();
+    const target = snap.photos.find((p) => p.id === photoId);
+    if (!target) throw new Error(`Photo not found: ${photoId}`);
+    target.backNote = { ...target.backNote, ...patch };
+    await this.persist(snap);
+    return structuredClone(target);
+  }
+
+  async updatePhotoMeta(
+    photoId: string,
+    patch: Partial<Pick<PhotoItem, 'rating' | 'isMasterpiece' | 'framingMode' | 'albumIds'>>
+  ): Promise<PhotoItem> {
+    const snap = await this.loadSnapshot();
+    const target = snap.photos.find((p) => p.id === photoId);
+    if (!target) throw new Error(`Photo not found: ${photoId}`);
+    Object.assign(target, patch);
+    await this.persist(snap);
+    return structuredClone(target);
+  }
+
+  async deletePhoto(photoId: string): Promise<void> {
+    const snap = await this.loadSnapshot();
+    const idx = snap.photos.findIndex((p) => p.id === photoId);
+    if (idx < 0) return;
+    const [removed] = snap.photos.splice(idx, 1);
+    await this.fs.deleteFile(removed.originalPath);
+    await this.fs.deleteFile(removed.thumbPath);
+
+    for (const alb of snap.albums) {
+      if (alb.coverPhotoId === photoId) {
+        const nextCover = snap.photos.find((p) => p.albumIds.includes(alb.id));
+        alb.coverPhotoId = nextCover?.id;
+      }
+    }
+    await this.persist(snap);
+  }
+
+  async clearSamplePhotos(): Promise<number> {
+    const snap = await this.loadSnapshot();
+    const samples = snap.photos.filter((p) => p.isSample);
+    for (const sample of samples) {
+      await this.fs.deleteFile(sample.originalPath);
+      await this.fs.deleteFile(sample.thumbPath);
+    }
+    snap.photos = snap.photos.filter((p) => !p.isSample);
+    await this.persist(snap);
+    return samples.length;
+  }
+
+  async createAlbum(name: string, description = ''): Promise<Album> {
+    const snap = await this.loadSnapshot();
+    const album: Album = {
+      id: makeId('album'),
+      name: name.trim() || '未命名影集',
+      description: description.trim(),
+      createdAt: Date.now(),
+      order: snap.albums.length,
+    };
+    snap.albums.push(album);
+    await this.persist(snap);
+    return structuredClone(album);
+  }
+
+  async updateAlbum(albumId: string, patch: Partial<Pick<Album, 'name' | 'description' | 'coverPhotoId'>>): Promise<Album> {
+    const snap = await this.loadSnapshot();
+    const album = snap.albums.find((a) => a.id === albumId);
+    if (!album) throw new Error(`Album not found: ${albumId}`);
+    Object.assign(album, patch);
+    await this.persist(snap);
+    return structuredClone(album);
+  }
+
+  async deleteAlbum(albumId: string): Promise<void> {
+    const snap = await this.loadSnapshot();
+    snap.albums = snap.albums.filter((a) => a.id !== albumId);
+    for (const photo of snap.photos) {
+      if (photo.albumIds.includes(albumId)) {
+        photo.albumIds = photo.albumIds.filter((id) => id !== albumId);
+      }
+    }
+    await this.persist(snap);
+  }
+
+  async saveSettings(patch: Partial<AppSettings>): Promise<AppSettings> {
+    const snap = await this.loadSnapshot();
+    snap.settings = { ...snap.settings, ...patch };
+    await this.persist(snap);
+    return structuredClone(snap.settings);
+  }
+
+  async saveWatermarkPreset(preset: WatermarkPreset): Promise<void> {
+    const snap = await this.loadSnapshot();
+    const idx = snap.watermarkPresets.findIndex((p) => p.id === preset.id);
+    if (idx >= 0) {
+      snap.watermarkPresets[idx] = { ...preset };
+    } else {
+      snap.watermarkPresets.push({ ...preset });
+    }
+    await this.persist(snap);
+  }
+}
+
+export function getPhotoFocalLabel(photo: PhotoItem): string | null {
+  return formatFocalLengthLabel(photo.exif?.focalLengthEquivalent ?? photo.exif?.focalLength);
+}
+
+export function aggregateFacets(photos: PhotoItem[]): {
+  focalLengths: string[];
+  cameras: string[];
+  masterpieceCount: number;
+} {
+  const focalMap = new Map<string, number>();
+  const cameraSet = new Set<string>();
+  let masterpieceCount = 0;
+
+  for (const p of photos) {
+    if (p.isMasterpiece) masterpieceCount += 1;
+    const fl = getPhotoFocalLabel(p);
+    if (fl) {
+      focalMap.set(fl, parseInt(fl, 10) || 0);
+    }
+    if (p.exif?.model) {
+      cameraSet.add(p.exif.model);
+    }
+  }
+
+  const focalLengths = Array.from(focalMap.entries())
+    .sort((a, b) => a[1] - b[1])
+    .map(([label]) => label);
+
+  return {
+    focalLengths,
+    cameras: Array.from(cameraSet).sort(),
+    masterpieceCount,
+  };
+}
+
+export function queryPhotos(photos: PhotoItem[], filter: GalleryFilter): PhotoItem[] {
+  const q = filter.searchQuery?.trim().toLowerCase();
+  return photos.filter((p) => {
+    if (filter.albumId && !p.albumIds.includes(filter.albumId)) return false;
+    if (filter.onlyMasterpiece && !p.isMasterpiece) return false;
+    if (typeof filter.minRating === 'number' && p.rating < filter.minRating) return false;
+    if (filter.focalLength && getPhotoFocalLabel(p) !== filter.focalLength) return false;
+    if (filter.cameraModel && p.exif?.model !== filter.cameraModel) return false;
+    if (q) {
+      const hay = [
+        p.backNote?.title,
+        p.backNote?.content,
+        p.backNote?.locationText,
+        p.exif?.model,
+        p.exif?.lensModel,
+        p.collectionNumber,
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+}
