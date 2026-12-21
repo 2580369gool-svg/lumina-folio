@@ -31,6 +31,9 @@ jobs:
           java-version: '21'
           cache: 'gradle'
 
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
       - name: Install dependencies & verify test suite
         run: |
           npm ci
@@ -43,51 +46,27 @@ jobs:
           node scripts/generate-icons.mjs
           npx cap sync android
 
-      - name: Prepare persistent Release Keystore
+      - name: Decode persistent Release Keystore & assemble signed arm64-v8a APK
         env:
           KEYSTORE_B64: ${{ secrets.LUMINA_KEYSTORE_BASE64 }}
-          KS_PASS: ${{ secrets.LUMINA_KEYSTORE_PASSWORD }}
-          K_ALIAS: ${{ secrets.LUMINA_KEY_ALIAS }}
-          K_PASS: ${{ secrets.LUMINA_KEY_PASSWORD }}
+          LUMINA_KEYSTORE_PASSWORD: ${{ secrets.LUMINA_KEYSTORE_PASSWORD }}
+          LUMINA_KEY_ALIAS: ${{ secrets.LUMINA_KEY_ALIAS }}
+          LUMINA_KEY_PASSWORD: ${{ secrets.LUMINA_KEY_PASSWORD }}
         run: |
-          KS_FILE="$RUNNER_TEMP/lumina-release.p12"
-          if [ -n "$KEYSTORE_B64" ]; then
-            echo "Using persistent Release Keystore from GitHub Secrets."
-            echo "$KEYSTORE_B64" | tr -d '\r\n ' | base64 -d > "$KS_FILE"
-            echo "LUMINA_KEYSTORE_PATH=$KS_FILE" >> "$GITHUB_ENV"
-            echo "LUMINA_KEYSTORE_PASSWORD=$KS_PASS" >> "$GITHUB_ENV"
-            echo "LUMINA_KEY_ALIAS=$K_ALIAS" >> "$GITHUB_ENV"
-            echo "LUMINA_KEY_PASSWORD=$K_PASS" >> "$GITHUB_ENV"
-          else
-            echo "::warning::LUMINA_KEYSTORE_BASE64 secret not found; generating ephemeral PKCS12 keystore."
-            FALLBACK_PASS="LuminaFolioRelease2026"
-            keytool -genkeypair -v \
-              -storetype PKCS12 \
-              -keystore "$KS_FILE" \
-              -alias lumina \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
-              -storepass "$FALLBACK_PASS" \
-              -keypass "$FALLBACK_PASS" \
-              -dname "CN=Lumina Folio, OU=Darkroom, O=Personal Portfolio, L=Shanghai, ST=SH, C=CN"
-            echo "LUMINA_KEYSTORE_PATH=$KS_FILE" >> "$GITHUB_ENV"
-            echo "LUMINA_KEYSTORE_PASSWORD=$FALLBACK_PASS" >> "$GITHUB_ENV"
-            echo "LUMINA_KEY_ALIAS=lumina" >> "$GITHUB_ENV"
-            echo "LUMINA_KEY_PASSWORD=$FALLBACK_PASS" >> "$GITHUB_ENV"
+          if [ -z "$KEYSTORE_B64" ] || [ -z "$LUMINA_KEYSTORE_PASSWORD" ] || [ -z "$LUMINA_KEY_ALIAS" ] || [ -z "$LUMINA_KEY_PASSWORD" ]; then
+            echo "::error::Persistent Release Keystore secrets (LUMINA_KEYSTORE_BASE64 / PASSWORD / ALIAS) are required to protect in-place APK upgrades!"
+            exit 1
           fi
-
-      - name: Assemble signed arm64-v8a Release APK
-        working-directory: android
-        run: |
-          chmod +x gradlew
-          ./gradlew assembleRelease --no-daemon
+          export LUMINA_KEYSTORE_PATH="$RUNNER_TEMP/lumina-release.p12"
+          echo "$KEYSTORE_B64" | tr -d '\r\n ' | base64 -d > "$LUMINA_KEYSTORE_PATH"
+          chmod +x android/gradlew
+          (cd android && ./gradlew assembleRelease --no-daemon)
 
       - name: Verify APK cryptographic signature & package artifact
         run: |
           RAW_APK=$(find android/app/build/outputs/apk/release -name "*.apk" | head -n 1)
           if [ -z "$RAW_APK" ]; then
-            echo "Error: No APK found in release output!"
+            echo "::error::No APK found in release output!"
             exit 1
           fi
           OUT_APK="流光影集_OPPO_FindX9Pro_v1.0.0.apk"

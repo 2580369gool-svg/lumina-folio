@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { exportLibraryZip, restoreLibraryZip } from '../media/backup-archive';
+import { exportLibraryZip, restoreLibraryZip, restoreLibraryZipStream } from '../media/backup-archive';
 import type { buildPreviewAndPalette } from '../media/exif-palette';
 import { triggerCelebrationHaptic, triggerLightHaptic } from '../media/haptics';
 import { generateCuratedSampleArtworks } from '../media/sample-artworks';
@@ -246,6 +246,28 @@ export function useLibraryStore(
     [fs, repo, hydrateThumbUrls]
   );
 
+  const restoreFromBackupFile = useCallback(
+    async (file: File, mode: 'replace' | 'merge', onProgress?: (pct: number) => void) => {
+      const SLICE = 2 * 1024 * 1024;
+      async function* fileChunks() {
+        if (file.size < 4) throw new Error('Invalid backup archive: empty file');
+        const magic = new Uint8Array(await file.slice(0, 4).arrayBuffer());
+        if (magic[0] !== 0x50 || magic[1] !== 0x4b) {
+          throw new Error('Invalid backup archive: not a valid ZIP file');
+        }
+        for (let offset = 0; offset < file.size; offset += SLICE) {
+          const buf = await file.slice(offset, Math.min(file.size, offset + SLICE)).arrayBuffer();
+          yield new Uint8Array(buf);
+        }
+      }
+      const restored = await restoreLibraryZipStream(fs, fileChunks(), file.size, mode, onProgress);
+      const reloaded = await repo.loadSnapshot(true);
+      setSnapshot(reloaded);
+      await hydrateThumbUrls(restored.photos);
+    },
+    [fs, repo, hydrateThumbUrls]
+  );
+
   const visiblePhotos = useMemo(() => queryPhotos(snapshot.photos, filter), [snapshot.photos, filter]);
   const facets = useMemo(() => aggregateFacets(snapshot.photos), [snapshot.photos]);
   const activeWatermark = useMemo(
@@ -290,5 +312,6 @@ export function useLibraryStore(
     readOriginalBytes,
     createBackupZip,
     restoreFromBackupZip,
+    restoreFromBackupFile,
   };
 }

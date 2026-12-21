@@ -253,7 +253,7 @@ export function App({ fsOverride, previewOverride }: AppProps) {
         totalRawBytes={store.totalRawBytes}
         onClose={() => setSettingsOpen(false)}
         onUpdateSettings={store.updateSettings}
-        onRestoreZip={store.restoreFromBackupZip}
+        onRestoreFile={store.restoreFromBackupFile}
         onNotify={showNotice}
       />
     </>

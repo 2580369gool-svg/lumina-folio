@@ -1,7 +1,7 @@
 import { Download, Stamp, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { saveBlobToDevice, timestampForFileName } from '../media/device-export';
-import { renderWatermarkedBlob } from '../media/watermark-renderer';
+import { getExportExtensionForMime, renderWatermarkedBlob } from '../media/watermark-renderer';
 import { useBackHandler } from '../state/back-stack';
 import type { PhotoItem, WatermarkPreset } from '../types/library';
 import { WatermarkBar, watermarkBarHeight, WatermarkFloating } from './WatermarkOverlay';
@@ -68,7 +68,8 @@ export function WatermarkStudioModal({
         targetPhoto.exif.orientation
       );
       const cleanBase = targetPhoto.fileName.replace(/\.[^.]+$/, '');
-      const outName = `${cleanBase}_Lumina_${timestampForFileName()}.jpg`;
+      const ext = getExportExtensionForMime(blob.type || targetPhoto.mimeType);
+      const outName = `${cleanBase}_Lumina_${timestampForFileName()}.${ext}`;
       const savedPath = await saveBlobToDevice(blob, outName, { openShareSheet: true });
       onNotify(`已按 100% 原图分辨率 (${width}×${height}) 导出至 ${savedPath}`);
     } catch (err) {

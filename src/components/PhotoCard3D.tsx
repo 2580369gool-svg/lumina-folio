@@ -49,8 +49,8 @@ export function PhotoCard3D({
   const rawW = photo.width || 4;
   const rawH = photo.height || 3;
   const scale = Math.min(maxWidthPx / rawW, maxHeightPx / rawH);
-  const mediaW = Math.max(210, Math.round(rawW * scale));
-  const mediaH = Math.max(210, Math.round(rawH * scale));
+  const mediaW = Math.max(1, Math.round(rawW * scale));
+  const mediaH = Math.max(1, Math.round(rawH * scale));
 
   const showWm = Boolean(watermarkPreset?.enabledInViewer);
   const wmBarH = showWm && watermarkPreset ? watermarkBarHeight(watermarkPreset, mediaW, mediaH) : 0;

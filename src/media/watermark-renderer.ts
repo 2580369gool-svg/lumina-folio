@@ -1,6 +1,12 @@
 import { formatFocalLengthLabel } from './exif-palette';
 import type { ExifMeta, WatermarkPreset } from '../types/library';
 
+export const MAX_EXPORT_CANVAS_EDGE = 12288;
+
+export function getExportExtensionForMime(mimeType: string): 'png' | 'jpg' {
+  return mimeType === 'image/png' ? 'png' : 'jpg';
+}
+
 export interface WatermarkCaption {
   primaryLine: string;
   exifLine: string;
@@ -63,18 +69,32 @@ export function computeWatermarkedCanvasSize(
   orientation = 1
 ): WatermarkLayout {
   const swap = orientation >= 5 && orientation <= 8;
-  const w = Math.max(1, Math.round(swap ? srcHeight : srcWidth));
-  const h = Math.max(1, Math.round(swap ? srcWidth : srcHeight));
+  let w = Math.max(1, Math.round(swap ? srcHeight : srcWidth));
+  let h = Math.max(1, Math.round(swap ? srcWidth : srcHeight));
 
   if (preset.templateId === 'master-bar') {
     const scale = Math.max(0.7, Math.min(1.6, preset.fontScale || 1));
-    const barHeight = Math.round(Math.max(w, h) * 0.095 * scale);
+    let barHeight = Math.round(Math.max(w, h) * 0.095 * scale);
+    const totalMax = Math.max(w, h + barHeight);
+    if (totalMax > MAX_EXPORT_CANVAS_EDGE) {
+      const clampRatio = MAX_EXPORT_CANVAS_EDGE / totalMax;
+      w = Math.max(1, Math.round(w * clampRatio));
+      h = Math.max(1, Math.round(h * clampRatio));
+      barHeight = Math.max(1, Math.min(MAX_EXPORT_CANVAS_EDGE - h, Math.round(barHeight * clampRatio)));
+    }
     return {
       canvasWidth: w,
       canvasHeight: h + barHeight,
       barHeight,
       photoDrawRect: { x: 0, y: 0, w, h },
     };
+  }
+
+  const maxEdge = Math.max(w, h);
+  if (maxEdge > MAX_EXPORT_CANVAS_EDGE) {
+    const ratio = MAX_EXPORT_CANVAS_EDGE / maxEdge;
+    w = Math.max(1, Math.round(w * ratio));
+    h = Math.max(1, Math.round(h * ratio));
   }
 
   return {
@@ -238,7 +258,7 @@ export async function renderWatermarkedBlob(
         }
       } else if (preset.templateId === 'film-timestamp') {
         const stampText = [
-          caption.dateLine || formatDateStamp(exif.capturedAt),
+          caption.dateLine,
           caption.exifLine,
           preset.customSignature?.trim(),
         ]
@@ -282,8 +302,18 @@ export async function renderWatermarkedBlob(
     }
 
     const outMime = mimeType === 'image/png' ? 'image/png' : 'image/jpeg';
-    const outBlob = await new Promise<Blob>((resolve) => {
-      canvas.toBlob((b) => resolve(b ?? srcBlob), outMime, 0.96);
+    const outBlob = await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob(
+        (b) => {
+          if (!b) {
+            reject(new Error('水印画布合成失败（超出设备显存上限）'));
+            return;
+          }
+          resolve(b);
+        },
+        outMime,
+        0.96
+      );
     });
     return {
       blob: outBlob,

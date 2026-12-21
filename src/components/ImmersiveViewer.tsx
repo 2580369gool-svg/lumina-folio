@@ -72,6 +72,8 @@ export function ImmersiveViewer({
 }: ImmersiveViewerProps) {
   const photo = photos[currentIndex];
   const [gState, setGState] = useState(() => createInitialViewerState());
+  const gStateRef = useRef(gState);
+  gStateRef.current = gState;
   const [isDragging, setIsDragging] = useState(false);
   const [swipeTrackX, setSwipeTrackX] = useState(0);
   const [enterDir, setEnterDir] = useState<'next' | 'prev' | null>(null);
@@ -108,7 +110,9 @@ export function ImmersiveViewer({
   });
 
   useEffect(() => {
-    setGState((prev) => transitionViewerGesture(prev, { type: 'PHOTO_CHANGED' }).state);
+    const next = transitionViewerGesture(gStateRef.current, { type: 'PHOTO_CHANGED' }).state;
+    gStateRef.current = next;
+    setGState(next);
     setRawUrl(null);
     setSwipeTrackX(0);
     setConfirmDelete(false);
@@ -130,7 +134,8 @@ export function ImmersiveViewer({
   if (!photo) return null;
 
   const dispatch = (event: ViewerGestureEvent) => {
-    const res = transitionViewerGesture(gState, event);
+    const res = transitionViewerGesture(gStateRef.current, event);
+    gStateRef.current = res.state;
     setGState(res.state);
     if (res.sideEffect === 'HAPTIC_FLIP_SNAP') {
       void triggerFlipSnapHaptic();
@@ -154,6 +159,9 @@ export function ImmersiveViewer({
     if (!draftNote) return;
     await onUpdateNote(photo.id, draftNote);
     setEditingBack(false);
+    if (!isShowingBackFace(gStateRef.current.rotationY)) {
+      dispatch({ type: 'QUICK_FLIP_180' });
+    }
   };
 
   const calcTouchDist = () => {
@@ -220,11 +228,12 @@ export function ImmersiveViewer({
         deltaY: dy,
         viewportWidth: vw,
       });
-    } else if (gState.mode === 'ZoomRaw') {
-      dispatch({ type: 'PAN_ZOOM', deltaX: dx * 0.22, deltaY: dy * 0.22 });
+    } else if (gStateRef.current.mode === 'ZoomRaw') {
+      const scaleDiv = Math.max(1, gStateRef.current.zoomScale);
+      dispatch({ type: 'PAN_ZOOM', deltaX: dx / scaleDiv, deltaY: dy / scaleDiv });
       start.x = e.clientX;
       start.y = e.clientY;
-    } else if (gState.mode === 'Browse1X' && start.moved) {
+    } else if (gStateRef.current.mode === 'Browse1X' && start.moved) {
       setSwipeTrackX(dx * 0.42);
     }
   };

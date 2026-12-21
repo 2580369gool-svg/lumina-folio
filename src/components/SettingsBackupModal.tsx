@@ -13,8 +13,8 @@ interface SettingsBackupModalProps {
   totalRawBytes: number;
   onClose: () => void;
   onUpdateSettings: (patch: Partial<AppSettings>) => Promise<AppSettings>;
-  onRestoreZip: (
-    zipBytes: Uint8Array,
+  onRestoreFile: (
+    file: File,
     mode: 'replace' | 'merge',
     onProgress?: (pct: number) => void
   ) => Promise<void>;
@@ -28,7 +28,7 @@ export function SettingsBackupModal({
   totalRawBytes,
   onClose,
   onUpdateSettings,
-  onRestoreZip,
+  onRestoreFile,
   onNotify,
 }: SettingsBackupModalProps) {
   const s = snapshot.settings;
@@ -87,8 +87,7 @@ export function SettingsBackupModal({
     if (!file) return;
     setProgress(5);
     try {
-      const bytes = new Uint8Array(await file.arrayBuffer());
-      await onRestoreZip(bytes, restoreMode, (pct) => setProgress(pct));
+      await onRestoreFile(file, restoreMode, (pct) => setProgress(pct));
       onNotify('无损备份包已完整校验并恢复至馆藏！');
     } catch (err) {
       onNotify(`恢复已安全中止（现有馆藏毫发无损）：${err instanceof Error ? err.message : '格式错误'}`);
