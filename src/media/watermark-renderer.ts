@@ -1,8 +1,4 @@
-import { Capacitor } from '@capacitor/core';
-import { Directory, Filesystem } from '@capacitor/filesystem';
-import { Share } from '@capacitor/share';
 import { formatFocalLengthLabel } from './exif-palette';
-import { uint8ToBase64 } from '../storage/platform-fs';
 import type { ExifMeta, WatermarkPreset } from '../types/library';
 
 export interface WatermarkCaption {
@@ -302,37 +298,3 @@ export async function renderWatermarkedBlob(
   }
 }
 
-export async function exportBlobToDeviceOrDownload(blob: Blob, suggestedFileName: string): Promise<string> {
-  const buf = await blob.arrayBuffer();
-  const bytes = new Uint8Array(buf);
-
-  if (typeof window !== 'undefined' && Capacitor.isNativePlatform()) {
-    const targetPath = `LuminaFolio/${suggestedFileName}`;
-    const res = await Filesystem.writeFile({
-      path: targetPath,
-      directory: Directory.Documents,
-      data: uint8ToBase64(bytes),
-      recursive: true,
-    });
-    try {
-      await Share.share({
-        title: suggestedFileName,
-        url: res.uri,
-        dialogTitle: '保存或分享流光影集作品',
-      });
-    } catch {
-      // User dismissed share sheet; file is already safely saved in Documents/LuminaFolio
-    }
-    return `Documents/${targetPath}`;
-  }
-
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = suggestedFileName;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 3000);
-  return suggestedFileName;
-}

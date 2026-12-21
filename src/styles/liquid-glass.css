@@ -1,0 +1,334 @@
+:root {
+  --bg-obsidian: #06070b;
+  --bg-elevated: rgba(17, 20, 30, 0.72);
+  --text-primary: #f8fafc;
+  --text-secondary: rgba(248, 250, 252, 0.72);
+  --text-muted: rgba(248, 250, 252, 0.46);
+  --accent-gold: #fde68a;
+  --accent-amber: #f59e0b;
+  --accent-sky: #7dd3fc;
+
+  /* OPPO Find X9 Pro (2772x1272 Edge-to-Edge) Safe Area Tokens */
+  --safe-top: max(env(safe-area-inset-top, 0px), 14px);
+  --safe-bottom: max(env(safe-area-inset-bottom, 0px), 14px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+
+  /* 120Hz Critical-Damped Spring Curves */
+  --spring-smooth: cubic-bezier(0.22, 1, 0.36, 1);
+  --spring-tactile: cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body,
+#root {
+  width: 100%;
+  min-height: 100dvh;
+  background-color: var(--bg-obsidian);
+  color: var(--text-primary);
+  font-family: 'SF Pro Display', 'OPPO Sans', 'PingFang SC', 'HarmonyOS Sans SC', 'Microsoft YaHei', system-ui, sans-serif;
+  overflow-x: hidden;
+  overscroll-behavior-y: none;
+  -webkit-font-smoothing: antialiased;
+}
+
+button,
+input,
+textarea,
+select {
+  font-family: inherit;
+  color: inherit;
+}
+
+/* ==================== iOS 26 Optical Liquid Glass Materials ==================== */
+.lg-surface {
+  background: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.22) 0%,
+    rgba(255, 255, 255, 0.08) 42%,
+    rgba(255, 255, 255, 0.03) 68%,
+    rgba(255, 255, 255, 0.16) 100%
+  );
+  backdrop-filter: blur(26px) saturate(200%) brightness(1.07);
+  -webkit-backdrop-filter: blur(26px) saturate(200%) brightness(1.07);
+  border: 0.5px solid rgba(255, 255, 255, 0.24);
+  box-shadow:
+    inset 0 1px 0.6px rgba(255, 255, 255, 0.68),
+    inset 0 -1px 0.6px rgba(255, 255, 255, 0.14),
+    inset 1px 0 0.6px rgba(255, 255, 255, 0.24),
+    inset -1px 0 0.6px rgba(255, 255, 255, 0.14),
+    0 14px 36px rgba(0, 0, 0, 0.46);
+}
+
+.lg-sheet {
+  background: linear-gradient(
+    155deg,
+    rgba(28, 32, 46, 0.78) 0%,
+    rgba(13, 15, 23, 0.86) 62%,
+    rgba(24, 28, 40, 0.82) 100%
+  );
+  backdrop-filter: blur(32px) saturate(210%) brightness(1.06);
+  -webkit-backdrop-filter: blur(32px) saturate(210%) brightness(1.06);
+  border: 0.5px solid rgba(255, 255, 255, 0.26);
+  box-shadow:
+    inset 0 1px 0.8px rgba(255, 255, 255, 0.62),
+    inset 0 -1px 0.6px rgba(255, 255, 255, 0.12),
+    0 24px 60px rgba(0, 0, 0, 0.68);
+}
+
+.lg-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  border: 0.5px solid rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--text-secondary);
+  font-size: 0.82rem;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    transform 0.22s var(--spring-tactile),
+    background 0.24s var(--spring-smooth),
+    color 0.2s ease,
+    box-shadow 0.24s var(--spring-smooth),
+    border-color 0.2s ease;
+}
+
+.lg-pill:hover {
+  background: rgba(255, 255, 255, 0.13);
+  color: #fff;
+}
+
+.lg-pill:active {
+  transform: scale(0.955);
+}
+
+.lg-pill.active {
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.36), rgba(255, 255, 255, 0.15));
+  border-color: rgba(255, 255, 255, 0.52);
+  color: #ffffff;
+  font-weight: 600;
+  box-shadow:
+    inset 0 1px 0.6px rgba(255, 255, 255, 0.85),
+    0 4px 14px rgba(0, 0, 0, 0.32);
+}
+
+.lg-pill-gold {
+  background: linear-gradient(135deg, rgba(251, 191, 36, 0.38), rgba(217, 119, 6, 0.22));
+  border-color: rgba(253, 230, 138, 0.65);
+  color: #fef3c7;
+  font-weight: 600;
+  box-shadow:
+    inset 0 1px 0.7px rgba(255, 255, 255, 0.8),
+    0 6px 20px rgba(245, 158, 11, 0.26);
+}
+
+/* ==================== App Layout Shell ==================== */
+.app-shell {
+  position: relative;
+  min-height: 100dvh;
+  padding-top: calc(var(--safe-top) + 6px);
+  padding-bottom: calc(var(--safe-bottom) + 96px);
+  padding-left: max(14px, var(--safe-left));
+  padding-right: max(14px, var(--safe-right));
+  max-width: 960px;
+  margin: 0 auto;
+  z-index: 2;
+}
+
+.hide-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.hide-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* ==================== 4 Backside Custom Fonts ==================== */
+.bf-serif-cn {
+  font-family: 'Noto Serif SC', 'Songti SC', 'STSong', 'Source Han Serif SC', 'SimSun', Georgia, serif;
+  letter-spacing: 0.04em;
+}
+
+.bf-handwriting {
+  font-family: 'LXGW WenKai', 'KaiTi', 'STKaiti', 'Kaiti SC', 'FangSong', cursive, serif;
+  letter-spacing: 0.03em;
+}
+
+.bf-sans-modern {
+  font-family: 'OPPO Sans', 'SF Pro Display', 'PingFang SC', system-ui, sans-serif;
+  font-weight: 300;
+  letter-spacing: 0.02em;
+}
+
+.bf-mono-typewriter {
+  font-family: 'JetBrains Mono', 'SF Mono', 'Courier New', Consolas, monospace;
+  letter-spacing: 0.03em;
+}
+
+/* ==================== 4 Single-Photo Framing Modes ==================== */
+.frame-borderless {
+  padding: 0;
+  background: #0a0c12;
+  border-radius: 18px;
+  border: 0.5px solid rgba(255, 255, 255, 0.24);
+}
+
+.frame-crystal {
+  padding: 11px;
+  border-radius: 22px;
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.34), rgba(255, 255, 255, 0.07));
+  backdrop-filter: blur(22px) saturate(190%);
+  -webkit-backdrop-filter: blur(22px) saturate(190%);
+  border: 1.2px solid rgba(255, 255, 255, 0.65);
+  box-shadow:
+    inset 0 2px 2px rgba(255, 255, 255, 0.85),
+    inset 0 -1px 2px rgba(255, 255, 255, 0.22),
+    0 24px 52px rgba(0, 0, 0, 0.65);
+}
+.frame-crystal .frame-inner-media {
+  border-radius: 13px;
+  overflow: hidden;
+}
+
+.frame-museum {
+  padding: 18px 18px 28px;
+  border-radius: 6px;
+  background: linear-gradient(160deg, #f7f4ed 0%, #eae4d7 100%);
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  box-shadow: 0 24px 54px rgba(0, 0, 0, 0.7);
+}
+.frame-museum .frame-inner-media {
+  border-radius: 2px;
+  overflow: hidden;
+  box-shadow: inset 0 2px 7px rgba(0, 0, 0, 0.42), 0 1px 0 #ffffff;
+}
+
+.frame-polaroid {
+  padding: 12px 12px 44px;
+  border-radius: 10px;
+  background: linear-gradient(175deg, #1b1c22 0%, #101116 100%);
+  border: 1px solid rgba(251, 191, 36, 0.34);
+  box-shadow: 0 22px 50px rgba(0, 0, 0, 0.68);
+  position: relative;
+}
+.frame-polaroid .frame-inner-media {
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+/* ==================== Gallery Views ==================== */
+.masonry-columns {
+  column-count: 2;
+  column-gap: 12px;
+}
+@media (min-width: 680px) {
+  .masonry-columns {
+    column-count: 3;
+    column-gap: 14px;
+  }
+}
+
+.masonry-card {
+  break-inside: avoid;
+  margin-bottom: 12px;
+  border-radius: 16px;
+  overflow: hidden;
+  position: relative;
+  cursor: pointer;
+  background: rgba(255, 255, 255, 0.04);
+  border: 0.5px solid rgba(255, 255, 255, 0.16);
+  transition: transform 0.28s var(--spring-smooth), box-shadow 0.28s var(--spring-smooth), border-color 0.24s ease;
+}
+.masonry-card:hover {
+  border-color: rgba(255, 255, 255, 0.38);
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.5);
+}
+.masonry-card:active {
+  transform: scale(0.978);
+}
+
+.contact-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+@media (min-width: 680px) {
+  .contact-grid {
+    grid-template-columns: repeat(4, 1fr);
+  }
+}
+
+/* ==================== 3D Photo Slab Geometry ==================== */
+.stage-3d-perspective {
+  perspective: 1400px;
+  -webkit-perspective: 1400px;
+}
+
+.photo-slab-3d {
+  position: relative;
+  transform-style: preserve-3d;
+  -webkit-transform-style: preserve-3d;
+  transition: transform 0.56s var(--spring-smooth);
+  will-change: transform;
+}
+.photo-slab-3d.is-dragging {
+  transition: none;
+}
+
+.photo-slab-face {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.photo-slab-back {
+  position: absolute;
+  inset: 0;
+  transform: rotateY(180deg);
+  -webkit-transform: rotateY(180deg);
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.photo-slab-edge-r,
+.photo-slab-edge-l {
+  position: absolute;
+  top: 10px;
+  bottom: 10px;
+  width: 7px;
+  pointer-events: none;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.72), rgba(148, 163, 184, 0.55), rgba(226, 232, 240, 0.7));
+}
+.photo-slab-edge-r {
+  right: -3.5px;
+  transform: rotateY(90deg);
+}
+.photo-slab-edge-l {
+  left: -3.5px;
+  transform: rotateY(-90deg);
+}
+
+/* ==================== Modal Backdrop ==================== */
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgba(4, 6, 10, 0.72);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: calc(var(--safe-top) + 12px) 16px calc(var(--safe-bottom) + 16px);
+}

@@ -1,0 +1,155 @@
+@keyframes cardRevealUp {
+  0% {
+    opacity: 0;
+    transform: translateY(14px) scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes modalPopIn {
+  0% {
+    opacity: 0;
+    transform: translateY(18px) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes confettiArc {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(0.65);
+  }
+  25% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--cf-x, 120px), var(--cf-y, -240px), 0) rotate(var(--cf-r, 420deg)) scale(1);
+  }
+}
+
+@keyframes blindBoxSpinIn {
+  0% {
+    opacity: 0;
+    transform: perspective(1200px) rotateY(-140deg) scale(0.78);
+  }
+  100% {
+    opacity: 1;
+    transform: perspective(1200px) rotateY(0deg) scale(1);
+  }
+}
+
+@keyframes darkroomBreathe {
+  0% {
+    opacity: 0;
+    transform: scale(1.01);
+  }
+  12% {
+    opacity: 1;
+  }
+  88% {
+    opacity: 1;
+    transform: scale(1.045);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.055);
+  }
+}
+
+@keyframes ambientDriftA {
+  0% { transform: translate3d(0, 0, 0) scale(1); }
+  100% { transform: translate3d(8vmax, 6vmax, 0) scale(1.08); }
+}
+@keyframes ambientDriftB {
+  0% { transform: translate3d(0, 0, 0) scale(1.04); }
+  100% { transform: translate3d(-7vmax, -5vmax, 0) scale(0.96); }
+}
+@keyframes ambientDriftC {
+  0% { transform: translate3d(0, 0, 0) scale(0.95); }
+  100% { transform: translate3d(-6vmax, 8vmax, 0) scale(1.1); }
+}
+@keyframes titleSheen {
+  0%, 100% { background-position: 100% 0; }
+  50% { background-position: 0% 0; }
+}
+@keyframes orbSheen {
+  0%, 62% { transform: translateX(-70%); }
+  82%, 100% { transform: translateX(70%); }
+}
+@keyframes apertureBreathe {
+  0%, 100% { transform: scale(1) rotate(0deg); opacity: 0.85; }
+  50% { transform: scale(1.06) rotate(18deg); opacity: 1; }
+}
+@keyframes toastDrop {
+  0% { opacity: 0; transform: translate(-50%, -10px); }
+  100% { opacity: 1; transform: translate(-50%, 0); }
+}
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+@keyframes viewerEnter {
+  0% { opacity: 0; transform: scale(0.97); }
+  100% { opacity: 1; transform: scale(1); }
+}
+@keyframes photoInNext {
+  0% { opacity: 0; transform: translateX(48px) scale(0.97); }
+  100% { opacity: 1; transform: translateX(0) scale(1); }
+}
+@keyframes photoInPrev {
+  0% { opacity: 0; transform: translateX(-48px) scale(0.97); }
+  100% { opacity: 1; transform: translateX(0) scale(1); }
+}
+@keyframes sheetUp {
+  0% { opacity: 0.4; transform: translateY(100%); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+@keyframes fadeIn {
+  0% { opacity: 0; }
+  100% { opacity: 1; }
+}
+@keyframes hintFade {
+  0%, 60% { opacity: 1; }
+  100% { opacity: 0; }
+}
+@keyframes progressRun {
+  0% { width: 0%; }
+  100% { width: 100%; }
+}
+
+.toast.anim-static {
+  animation: none;
+}
+
+.mode-hint {
+  transform: none;
+}
+
+.anim-reveal {
+  animation: cardRevealUp 0.42s var(--spring-smooth) both;
+}
+
+.anim-modal {
+  animation: modalPopIn 0.34s var(--spring-smooth) both;
+}
+
+.anim-blindbox {
+  animation: blindBoxSpinIn 0.68s var(--spring-smooth) both;
+}
+
+.confetti-particle {
+  position: fixed;
+  width: 8px;
+  height: 14px;
+  border-radius: 2px;
+  pointer-events: none;
+  z-index: 95;
+  box-shadow: 0 0 10px rgba(253, 230, 138, 0.35);
+  animation: confettiArc 1.75s cubic-bezier(0.16, 0.84, 0.32, 1) forwards;
+}

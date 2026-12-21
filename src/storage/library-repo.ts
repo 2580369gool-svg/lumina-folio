@@ -1,4 +1,9 @@
-import { buildPreviewAndPalette, formatFocalLengthLabel, parseExifFromBytes } from '../media/exif-palette';
+import {
+  buildPlaceholderPreview,
+  buildPreviewAndPalette,
+  formatFocalLengthLabel,
+  parseExifFromBytes,
+} from '../media/exif-palette';
 import {
   DEFAULT_APP_SETTINGS,
   DEFAULT_BACK_SIDE_NOTE,
@@ -102,7 +107,13 @@ export class LibraryRepository {
     // 2. Parse EXIF & build lightweight 1440px preview + ambient 3-color palette
     const parsedExif = await this.exifParser(input.bytes);
     const exif = { ...parsedExif, ...(input.exifOverride ?? {}) };
-    const preview = await this.previewBuilder(input.bytes, input.mimeType, exif.orientation);
+    let preview: Awaited<ReturnType<typeof buildPreviewAndPalette>>;
+    try {
+      preview = await this.previewBuilder(input.bytes, input.mimeType, exif.orientation);
+    } catch {
+      // Undecodable format in WebView (e.g. HEIF): keep the 1:1 original, show a placeholder preview.
+      preview = await buildPlaceholderPreview(input.fileName);
+    }
     await this.fs.writeBinary(thumbPath, preview.thumbBytes);
 
     const seq = snap.nextCollectionSeq;

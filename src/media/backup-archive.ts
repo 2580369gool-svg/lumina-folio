@@ -24,6 +24,28 @@ export async function exportLibraryZip(
   onProgress?: (pct: number) => void
 ): Promise<Uint8Array> {
   const chunks: Uint8Array[] = [];
+  await streamLibraryZip(
+    fs,
+    snapshot,
+    async (chunk) => {
+      chunks.push(chunk);
+    },
+    onProgress
+  );
+  return concatChunks(chunks);
+}
+
+/**
+ * Streams the STORE-mode backup ZIP chunk-by-chunk into an async sink (e.g. a device file),
+ * flushing after every photo so a library of several GB never has to sit in memory at once.
+ */
+export async function streamLibraryZip(
+  fs: FsAdapter,
+  snapshot: LibrarySnapshot,
+  sink: (chunk: Uint8Array) => Promise<void>,
+  onProgress?: (pct: number) => void
+): Promise<void> {
+  let buffered: Uint8Array[] = [];
   let zipErr: Error | null = null;
 
   const zip = new Zip((err, data) => {
@@ -31,8 +53,16 @@ export async function exportLibraryZip(
       zipErr = err;
       return;
     }
-    chunks.push(data);
+    buffered.push(data);
   });
+
+  const flush = async () => {
+    const toWrite = buffered;
+    buffered = [];
+    for (const c of toWrite) {
+      await sink(c);
+    }
+  };
 
   const addStoreEntry = (entryPath: string, bytes: Uint8Array) => {
     const cleanPath = entryPath.replace(/\\/g, '/').replace(/^\/+/, '');
@@ -43,6 +73,7 @@ export async function exportLibraryZip(
 
   onProgress?.(5);
   addStoreEntry(LIBRARY_METADATA_PATH, strToU8(JSON.stringify(snapshot, null, 2)));
+  await flush();
 
   const totalPhotos = snapshot.photos.length;
   for (let i = 0; i < totalPhotos; i++) {
@@ -57,15 +88,17 @@ export async function exportLibraryZip(
       // If thumb is missing, restore fallback can reuse original
     }
 
+    await flush();
+    if (zipErr) throw zipErr;
     const pct = Math.min(98, Math.round(10 + ((i + 1) / Math.max(1, totalPhotos)) * 88));
     onProgress?.(pct);
   }
 
   zip.end();
+  await flush();
   if (zipErr) throw zipErr;
 
   onProgress?.(100);
-  return concatChunks(chunks);
 }
 
 export async function restoreLibraryZip(
