@@ -1,15 +1,25 @@
-import { Aperture, ChevronLeft, ChevronRight, FolderPlus, ImagePlus, Sparkles, Star, Trash2 } from 'lucide-react';
+import {
+  Aperture,
+  Camera,
+  ChevronLeft,
+  ChevronRight,
+  FolderPlus,
+  ImagePlus,
+  Radio,
+  Sparkles,
+  Star,
+  Trash2,
+} from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import { triggerLightHaptic } from '../media/haptics';
-import { isInColorOsEdgeGuard } from '../state/viewer-gesture-machine';
+import { isInColorOsEdgeGuard, type HeroOriginRect } from '../state/viewer-gesture-machine';
 import { getPhotoFocalLabel, sanitizeImportedTitle } from '../storage/library-repo';
 import type { Album, GalleryViewMode, PhotoItem, WatermarkPreset } from '../types/library';
 import type { TopTab } from './GalleryHeader';
 import { WatermarkFloating } from './WatermarkOverlay';
 
 /**
- * Greedy shortest-column height balancer so 2-column masonry never leaves one column empty
- * (fixes Chromium CSS column-count stacking 3/4 portrait cards in column 2).
+ * Greedy shortest-column height balancer so 2-column masonry never leaves one column empty.
  */
 export function distributeMasonryColumns(photos: PhotoItem[]): [PhotoItem[], PhotoItem[]] {
   const left: PhotoItem[] = [];
@@ -43,12 +53,20 @@ interface GalleryViewsProps {
   thumbUrls: Record<string, string>;
   viewMode: GalleryViewMode;
   activeWatermark?: WatermarkPreset;
-  onSelectPhoto: (photo: PhotoItem) => void;
+  onSelectPhoto: (photo: PhotoItem, originRect?: HeroOriginRect) => void;
   onTriggerImport: () => void;
+  onTriggerCamera?: () => void;
   onLoadSamples: () => void;
   onClearSamples: () => void;
   onSelectAlbum: (albumId: string) => void;
   onOpenAlbumManager: () => void;
+}
+
+function extractRect(el: HTMLElement | null): HeroOriginRect | undefined {
+  if (!el) return undefined;
+  const r = el.getBoundingClientRect();
+  if (r.width <= 0 || r.height <= 0) return undefined;
+  return { left: r.left, top: r.top, width: r.width, height: r.height };
 }
 
 export function GalleryViews({
@@ -63,13 +81,17 @@ export function GalleryViews({
   activeWatermark,
   onSelectPhoto,
   onTriggerImport,
+  onTriggerCamera,
   onLoadSamples,
   onClearSamples,
   onSelectAlbum,
   onOpenAlbumManager,
 }: GalleryViewsProps) {
   const [deckIndex, setDeckIndex] = useState(0);
-  const deckSwipeRef = useRef<{ id: number; startX: number; startY: number } | null>(null);
+  const [deckDragX, setDeckDragX] = useState(0);
+  const deckSwipeRef = useRef<{ id: number; startX: number; startY: number; moved: boolean } | null>(
+    null
+  );
 
   const [leftCol, rightCol] = useMemo(() => distributeMasonryColumns(photos), [photos]);
 
@@ -88,7 +110,7 @@ export function GalleryViews({
 
         {albums.length === 0 ? (
           <div className="empty-state lg-surface">
-            <FolderPlus size={38} color="#fde68a" />
+            <FolderPlus size={38} color="var(--accent-gold)" />
             <h2>还没有建立专题影集</h2>
             <p>你可以把“川西秋色”、“街头夜雨”、“人像私藏”分成独立专题画册，随时翻阅或单独放映。</p>
             <button type="button" className="btn-primary" onClick={onOpenAlbumManager}>
@@ -152,14 +174,19 @@ export function GalleryViews({
         </div>
         <h2>你的私人暗房展厅已就绪</h2>
         <p>
-          从 OPPO 相册挑选真正令你心动的得意之作无损入馆。每一张原图都将以 100% 原始字节珍藏，并可亲手 3D 翻转到背面写下按下快门时的心境。
+          从 OPPO 相册挑选得意之作（支持实况照片与原始 GPS 足迹），或直接调起系统相机全像素直拍入馆。每一张原图均以 100% 原始字节珍藏。
         </p>
         <div className="row" style={{ justifyContent: 'center', marginTop: 6 }}>
           <button type="button" className="btn-primary" onClick={onTriggerImport}>
             <ImagePlus size={16} /> 从手机相册导入原图
           </button>
+          {onTriggerCamera && (
+            <button type="button" className="lg-pill lg-surface" onClick={onTriggerCamera}>
+              <Camera size={14} /> 调起相机直拍
+            </button>
+          )}
           <button type="button" className="lg-pill lg-surface" onClick={onLoadSamples}>
-            <Sparkles size={14} color="#fde68a" /> 载入 3 张暗房样片体验
+            <Sparkles size={14} color="var(--accent-gold)" /> 载入 3 张样片体验
           </button>
         </div>
       </section>
@@ -170,7 +197,7 @@ export function GalleryViews({
     return (
       <section className="empty-state lg-surface anim-reveal">
         <h2>当前筛选条件下暂无作品</h2>
-        <p>试试切换上方焦段或专题标签，或继续导入新的代表作。</p>
+        <p>试试切换上方焦段、实况或专题标签，或继续导入新的代表作。</p>
       </section>
     );
   }
@@ -185,10 +212,12 @@ export function GalleryViews({
     return (
       <article
         key={photo.id}
+        data-photo-card-id={photo.id}
         className="masonry-card anim-reveal"
-        onClick={() => {
+        style={{ contentVisibility: 'auto' }}
+        onClick={(e) => {
           void triggerLightHaptic();
-          onSelectPhoto(photo);
+          onSelectPhoto(photo, extractRect(e.currentTarget));
         }}
       >
         <div
@@ -217,6 +246,12 @@ export function GalleryViews({
           )}
         </div>
 
+        {photo.isLivePhoto && (
+          <span className="card-live-pill">
+            <Radio size={9} color="#fbbf24" /> 实况
+          </span>
+        )}
+
         {photo.isMasterpiece && (
           <span className="card-badge">
             <Star size={10} fill="#fde68a" color="#fde68a" /> 代表作
@@ -242,7 +277,7 @@ export function GalleryViews({
           className="row-between lg-surface"
           style={{ padding: '7px 12px', borderRadius: 14, marginBottom: 12, fontSize: '0.74rem' }}
         >
-          <span style={{ color: 'var(--text-secondary)' }}>当前包含体验样片，点照片可 3D 翻面</span>
+          <span style={{ color: 'var(--text-secondary)' }}>当前包含体验样片，点照片可全屏扩充与 3D 翻面</span>
           <button
             type="button"
             className="lg-pill"
@@ -262,7 +297,7 @@ export function GalleryViews({
         </div>
       )}
 
-      {/* VIEW 2: 3D Stacked Album Deck (with horizontal finger-swipe) */}
+      {/* VIEW 2: 3D Stacked Album Deck (Background Stacked Photos Blurred to Spotlight Hero Photo) */}
       {viewMode === 'deck3d' && (
         <div className="anim-reveal">
           <div
@@ -270,15 +305,31 @@ export function GalleryViews({
             onPointerDown={(e) => {
               const vw = window.innerWidth || 360;
               if (isInColorOsEdgeGuard(e.clientX, vw)) return;
-              deckSwipeRef.current = { id: e.pointerId, startX: e.clientX, startY: e.clientY };
+              deckSwipeRef.current = {
+                id: e.pointerId,
+                startX: e.clientX,
+                startY: e.clientY,
+                moved: false,
+              };
+            }}
+            onPointerMove={(e) => {
+              const st = deckSwipeRef.current;
+              if (!st || st.id !== e.pointerId) return;
+              const dx = e.clientX - st.startX;
+              const dy = e.clientY - st.startY;
+              if (Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(dy)) {
+                st.moved = true;
+                setDeckDragX(dx * 0.36);
+              }
             }}
             onPointerUp={(e) => {
               const st = deckSwipeRef.current;
               deckSwipeRef.current = null;
+              setDeckDragX(0);
               if (!st || st.id !== e.pointerId) return;
               const dx = e.clientX - st.startX;
               const dy = e.clientY - st.startY;
-              if (Math.abs(dx) >= 36 && Math.abs(dx) > Math.abs(dy)) {
+              if (Math.abs(dx) >= 34 && Math.abs(dx) > Math.abs(dy)) {
                 void triggerLightHaptic();
                 if (dx < 0) {
                   setDeckIndex((i) => Math.min(photos.length - 1, i + 1));
@@ -289,6 +340,7 @@ export function GalleryViews({
             }}
             onPointerCancel={() => {
               deckSwipeRef.current = null;
+              setDeckDragX(0);
             }}
           >
             {photos.map((photo, idx) => {
@@ -297,27 +349,42 @@ export function GalleryViews({
               const url = thumbUrls[photo.id];
               const isPortrait = (photo.height || 1) > (photo.width || 1);
               const aspect = `${photo.width || 4} / ${photo.height || 3}`;
-              const tx = offset * 34;
-              const tz = -Math.abs(offset) * 90;
+              const tx = offset * 38 + (offset === 0 ? deckDragX : deckDragX * 0.35);
+              const tz = -Math.abs(offset) * 95;
               const ry = offset * -14;
-              const opacity = offset === 0 ? 1 : Math.max(0.18, 0.72 - Math.abs(offset) * 0.24);
+              const absOff = Math.abs(offset);
+              const opacity = offset === 0 ? 1 : Math.max(0.24, 0.76 - absOff * 0.22);
+              const depthFilter =
+                offset === 0
+                  ? 'none'
+                  : `blur(${Math.min(7, absOff * 3.2).toFixed(1)}px) brightness(${Math.max(0.48, 0.74 - absOff * 0.12).toFixed(2)})`;
 
               return (
                 <div
                   key={photo.id}
+                  data-photo-card-id={photo.id}
                   className="deck-card"
                   style={{
                     width: isPortrait ? 'auto' : 'min(82vw, 330px)',
                     height: isPortrait ? 'min(46vh, 390px)' : 'auto',
                     aspectRatio: aspect,
-                    zIndex: 20 - Math.abs(offset),
+                    zIndex: 20 - absOff,
                     opacity,
+                    filter: depthFilter,
+                    boxShadow:
+                      offset === 0
+                        ? '0 26px 56px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(253, 230, 138, 0.35)'
+                        : '0 14px 30px rgba(0, 0, 0, 0.45)',
+                    transition:
+                      deckDragX !== 0
+                        ? 'opacity 0.25s ease, filter 0.32s ease'
+                        : 'transform 0.44s var(--spring-smooth), opacity 0.35s ease, filter 0.35s ease',
                     transform: `translate(-50%, -50%) translate3d(${tx}px, 0, ${tz}px) rotateY(${ry}deg)`,
                   }}
-                  onClick={() => {
+                  onClick={(e) => {
                     void triggerLightHaptic();
                     if (offset === 0) {
-                      onSelectPhoto(photo);
+                      onSelectPhoto(photo, extractRect(e.currentTarget));
                     } else {
                       setDeckIndex(idx);
                     }
@@ -343,7 +410,7 @@ export function GalleryViews({
               </h3>
               <p>
                 {photos[safeDeckIdx].collectionNumber} ·{' '}
-                {getPhotoFocalLabel(photos[safeDeckIdx]) ?? 'RAW ORIGINAL'} · 左右滑动切卡 / 点中央 3D 检视
+                {getPhotoFocalLabel(photos[safeDeckIdx]) ?? 'RAW ORIGINAL'} · 左右划动叠化切卡 / 点主图全屏检视
               </p>
               <div className="row" style={{ justifyContent: 'center', marginTop: 10 }}>
                 <button
@@ -379,10 +446,11 @@ export function GalleryViews({
             return (
               <div
                 key={photo.id}
+                data-photo-card-id={photo.id}
                 className="contact-cell"
-                onClick={() => {
+                onClick={(e) => {
                   void triggerLightHaptic();
-                  onSelectPhoto(photo);
+                  onSelectPhoto(photo, extractRect(e.currentTarget));
                 }}
               >
                 {url && <img src={url} alt={photo.collectionNumber} loading="lazy" draggable={false} />}

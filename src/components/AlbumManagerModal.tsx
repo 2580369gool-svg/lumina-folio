@@ -1,6 +1,7 @@
 import { FolderPlus, Trash2, X } from 'lucide-react';
 import { useState } from 'react';
 import { useBackHandler } from '../state/back-stack';
+import { useScrollLock } from '../state/scroll-lock';
 import type { Album, PhotoItem } from '../types/library';
 
 interface AlbumManagerModalProps {
@@ -26,6 +27,7 @@ export function AlbumManagerModal({
   const [desc, setDesc] = useState('');
 
   useBackHandler(open, onClose);
+  useScrollLock(open);
 
   if (!open) return null;
 

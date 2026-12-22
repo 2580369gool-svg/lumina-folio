@@ -150,11 +150,64 @@
   }
   86% {
     opacity: 1;
-    transform: scale(1.035);
+    transform: scale(1.04);
   }
   100% {
     opacity: 0;
-    transform: scale(1.04);
+    transform: scale(1.045);
+  }
+}
+
+@keyframes darkroomCrossfade {
+  0% {
+    opacity: 0;
+  }
+  18% {
+    opacity: 1;
+  }
+  84% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes darkroomFilmSlide {
+  0% {
+    opacity: 0;
+    transform: translate3d(44px, 0, 0) scale(0.985);
+  }
+  16% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  85% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(-44px, 0, 0) scale(0.985);
+  }
+}
+
+@keyframes darkroomFlip3D {
+  0% {
+    opacity: 0;
+    transform: perspective(1200px) rotateY(-68deg) scale(0.94);
+  }
+  20% {
+    opacity: 1;
+    transform: perspective(1200px) rotateY(0deg) scale(1);
+  }
+  84% {
+    opacity: 1;
+    transform: perspective(1200px) rotateY(0deg) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: perspective(1200px) rotateY(68deg) scale(0.94);
   }
 }
 

@@ -1,6 +1,7 @@
 import { ChevronLeft, ChevronRight, Sparkles, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useBackHandler } from '../state/back-stack';
+import { useScrollLock } from '../state/scroll-lock';
 import type { ImportRitualState } from '../state/use-library-store';
 import { sanitizeImportedTitle } from '../storage/library-repo';
 import type { BackFontFamily, BackInkColor, BackSideNote } from '../types/library';
@@ -37,6 +38,7 @@ export function ImportRitualOverlay({
   const [inkColor, setInkColor] = useState<BackInkColor>('#FDE68A');
 
   useBackHandler(Boolean(ritual?.showFeelingModal), onDismiss);
+  useScrollLock(Boolean(ritual?.showFeelingModal));
 
   const photos = ritual?.importedPhotos ?? [];
   const currentPhoto = photos[Math.min(activeIdx, Math.max(0, photos.length - 1))];

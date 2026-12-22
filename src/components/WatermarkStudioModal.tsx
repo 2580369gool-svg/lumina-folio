@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { saveBlobToDevice, timestampForFileName } from '../media/device-export';
 import { getExportExtensionForMime, renderWatermarkedBlob } from '../media/watermark-renderer';
 import { useBackHandler } from '../state/back-stack';
+import { useScrollLock } from '../state/scroll-lock';
 import { sanitizeImportedTitle } from '../storage/library-repo';
 import type { PhotoItem, WatermarkPreset } from '../types/library';
 import { WatermarkBar, watermarkBarHeight, WatermarkFloating } from './WatermarkOverlay';
@@ -34,6 +35,7 @@ export function WatermarkStudioModal({
   const [exporting, setExporting] = useState(false);
 
   useBackHandler(open, onClose);
+  useScrollLock(open);
 
   useEffect(() => {
     if (open) setDraft({ ...activePreset });

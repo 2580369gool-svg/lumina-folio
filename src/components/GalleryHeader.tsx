@@ -1,11 +1,45 @@
-import { Camera, Film, FolderHeart, Grid3X3, Layers, LayoutGrid, Play, Sparkles, Star, X } from 'lucide-react';
+import {
+  ArrowUpDown,
+  Camera,
+  Compass,
+  Film,
+  FolderHeart,
+  Grid3X3,
+  Layers,
+  LayoutGrid,
+  Moon,
+  Play,
+  Radio,
+  Sparkles,
+  Star,
+  Sun,
+  X,
+} from 'lucide-react';
 import { triggerLightHaptic } from '../media/haptics';
-import type { Album, AppSettings, GalleryFilter, GalleryViewMode } from '../types/library';
+import type {
+  Album,
+  AppSettings,
+  GalleryFilter,
+  GalleryViewMode,
+  PhotoSortBy,
+} from '../types/library';
 
-export type TopTab = 'gallery' | 'albums' | 'facets';
+export type TopTab = 'gallery' | 'albums' | 'map' | 'facets';
+
+const SORT_LABELS: Record<PhotoSortBy, string> = {
+  importedDesc: '入馆：最新',
+  importedAsc: '入馆：最早',
+  capturedDesc: '拍摄：最新',
+  capturedAsc: '拍摄：最早',
+  ratingDesc: '高星代表作',
+  sizeDesc: '原图体积大',
+  focalAsc: '焦段广→长',
+};
 
 interface GalleryHeaderProps {
   settings: AppSettings;
+  effectiveTheme?: 'dark' | 'light';
+  chromeHidden?: boolean;
   photoCount: number;
   activeTab: TopTab;
   onTabChange: (tab: TopTab) => void;
@@ -13,14 +47,23 @@ interface GalleryHeaderProps {
   onViewModeChange: (mode: GalleryViewMode) => void;
   filter: GalleryFilter;
   onFilterChange: (next: GalleryFilter) => void;
-  facets: { focalLengths: string[]; cameras: string[]; masterpieceCount: number };
+  facets: {
+    focalLengths: string[];
+    cameras: string[];
+    masterpieceCount: number;
+    liveCount?: number;
+    locatedCount?: number;
+  };
   albums: Album[];
   onStartSlideshow: () => void;
   onOpenAlbumManager: () => void;
+  onToggleTheme?: () => void;
 }
 
 export function GalleryHeader({
   settings,
+  effectiveTheme = 'dark',
+  chromeHidden = false,
   photoCount,
   activeTab,
   onTabChange,
@@ -32,35 +75,60 @@ export function GalleryHeader({
   albums,
   onStartSlideshow,
   onOpenAlbumManager,
+  onToggleTheme,
 }: GalleryHeaderProps) {
   const activeAlbum = albums.find((a) => a.id === filter.albumId);
+  const currentSort: PhotoSortBy = filter.sortBy ?? settings.defaultSortBy ?? 'importedDesc';
   const hasAnyFilter = Boolean(
-    filter.albumId || filter.focalLength || filter.cameraModel || filter.onlyMasterpiece || filter.minRating
+    filter.albumId ||
+      filter.focalLength ||
+      filter.cameraModel ||
+      filter.onlyMasterpiece ||
+      filter.onlyLive ||
+      filter.minRating
   );
 
   return (
-    <header className="gallery-header">
-      {/* Row 1: Pure Brand Title + Darkroom Slideshow Trigger (Never wraps on 360dp) */}
+    <header className={`gallery-header ${chromeHidden ? 'is-chrome-hidden' : ''}`}>
+      {/* Row 1: Brand Title + Quick Theme Switch + Darkroom Slideshow */}
       <div className="header-brand-row">
         <div style={{ minWidth: 0 }}>
           <div className="gallery-eyebrow">{settings.gallerySubtitle || 'PRIVATE DARKROOM'}</div>
           <h1 className="gallery-title">{settings.galleryTitle || '流光影集'}</h1>
         </div>
 
-        {photoCount > 0 && (
-          <button
-            type="button"
-            className="lg-pill lg-surface"
-            title="暗房放映厅"
-            onClick={() => {
-              void triggerLightHaptic();
-              onStartSlideshow();
-            }}
-          >
-            <Play size={13} />
-            <span>放映</span>
-          </button>
-        )}
+        <div className="row" style={{ gap: 6, flexShrink: 0 }}>
+          {onToggleTheme && (
+            <button
+              type="button"
+              aria-label="切换深浅主题"
+              title={effectiveTheme === 'light' ? '切换为暗夜黑曜' : '切换为晨雾冰晶'}
+              className="lg-pill lg-surface icon-btn"
+              style={{ width: 32, height: 32 }}
+              onClick={() => {
+                void triggerLightHaptic();
+                onToggleTheme();
+              }}
+            >
+              {effectiveTheme === 'light' ? <Moon size={14} /> : <Sun size={14} />}
+            </button>
+          )}
+
+          {photoCount > 0 && (
+            <button
+              type="button"
+              className="lg-pill lg-surface"
+              title="暗房放映厅"
+              onClick={() => {
+                void triggerLightHaptic();
+                onStartSlideshow();
+              }}
+            >
+              <Play size={13} />
+              <span>放映</span>
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Row 2: Photographer Byline + 3-View Switcher */}
@@ -108,7 +176,7 @@ export function GalleryHeader({
         </div>
       </div>
 
-      {/* Top Segmented Liquid Glass Capsule */}
+      {/* Top 4-Tab Segmented Liquid Glass Capsule */}
       <div className="segmented lg-surface">
         <button
           type="button"
@@ -118,7 +186,7 @@ export function GalleryHeader({
             onTabChange('gallery');
           }}
         >
-          <Sparkles size={13} />
+          <Sparkles size={12} />
           <span>精选展厅</span>
         </button>
         <button
@@ -129,8 +197,19 @@ export function GalleryHeader({
             onTabChange('albums');
           }}
         >
-          <FolderHeart size={13} />
-          <span>专题影集{albums.length > 0 ? ` (${albums.length})` : ''}</span>
+          <FolderHeart size={12} />
+          <span>影集{albums.length > 0 ? `(${albums.length})` : ''}</span>
+        </button>
+        <button
+          type="button"
+          className={`lg-pill ${activeTab === 'map' ? 'active' : ''}`}
+          onClick={() => {
+            void triggerLightHaptic();
+            onTabChange('map');
+          }}
+        >
+          <Compass size={12} />
+          <span>足迹地图</span>
         </button>
         <button
           type="button"
@@ -140,13 +219,13 @@ export function GalleryHeader({
             onTabChange('facets');
           }}
         >
-          <Camera size={13} />
+          <Camera size={12} />
           <span>器材快筛</span>
         </button>
       </div>
 
       {/* Active Album Banner */}
-      {activeAlbum && (
+      {activeAlbum && activeTab !== 'map' && (
         <div className="row-between lg-surface" style={{ padding: '8px 12px', borderRadius: 16 }}>
           <div style={{ fontSize: '0.78rem', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
             <span style={{ color: 'var(--text-muted)' }}>专题：</span>
@@ -168,14 +247,45 @@ export function GalleryHeader({
         </div>
       )}
 
-      {/* EXIF Quick-Filter Chips */}
-      {(activeTab === 'facets' || hasAnyFilter || facets.focalLengths.length > 0) && photoCount > 0 && (
+      {/* Sort Selector + EXIF Quick-Filter Chips */}
+      {activeTab !== 'map' && activeTab !== 'albums' && photoCount > 0 && (
         <div className="chip-row hide-scrollbar">
+          {/* 7-Way Sort Pill */}
+          <label
+            className="lg-pill lg-surface"
+            style={{ padding: '4px 9px', fontSize: '0.72rem', position: 'relative' }}
+          >
+            <ArrowUpDown size={11} color="var(--accent-gold)" />
+            <select
+              aria-label="照片排序方式"
+              value={currentSort}
+              onChange={(e) => {
+                void triggerLightHaptic();
+                onFilterChange({ ...filter, sortBy: e.target.value as PhotoSortBy });
+              }}
+              style={{
+                background: 'transparent',
+                border: 'none',
+                outline: 'none',
+                fontSize: '0.72rem',
+                fontWeight: 600,
+                color: 'inherit',
+                cursor: 'pointer',
+              }}
+            >
+              {(Object.keys(SORT_LABELS) as PhotoSortBy[]).map((key) => (
+                <option key={key} value={key} style={{ color: '#0f172a', background: '#f8fafc' }}>
+                  {SORT_LABELS[key]}
+                </option>
+              ))}
+            </select>
+          </label>
+
           {hasAnyFilter && (
             <button
               type="button"
               className="lg-pill lg-pill-gold"
-              onClick={() => onFilterChange({})}
+              onClick={() => onFilterChange({ sortBy: filter.sortBy })}
             >
               <X size={12} /> 重置
             </button>
@@ -188,9 +298,20 @@ export function GalleryHeader({
               onFilterChange({ ...filter, onlyMasterpiece: filter.onlyMasterpiece ? undefined : true })
             }
           >
-            <Star size={12} fill={filter.onlyMasterpiece ? '#fde68a' : 'none'} color="#fde68a" />
+            <Star size={12} fill={filter.onlyMasterpiece ? '#fde68a' : 'none'} color="#f59e0b" />
             <span>代表作{facets.masterpieceCount > 0 ? ` (${facets.masterpieceCount})` : ''}</span>
           </button>
+
+          {(facets.liveCount ?? 0) > 0 && (
+            <button
+              type="button"
+              className={`lg-pill ${filter.onlyLive ? 'active' : ''}`}
+              onClick={() => onFilterChange({ ...filter, onlyLive: filter.onlyLive ? undefined : true })}
+            >
+              <Radio size={11} color="#f59e0b" />
+              <span>实况 ({facets.liveCount})</span>
+            </button>
+          )}
 
           {facets.focalLengths.length > 0 && <span className="chip-label">焦段</span>}
           {facets.focalLengths.map((fl) => (
