@@ -28,14 +28,16 @@ function concatChunks(chunks: Uint8Array[]): Uint8Array {
   return out;
 }
 
-function isSafeArchiveMediaPath(p: unknown, expectedDir: 'originals' | 'thumbs'): p is string {
+function isSafeArchiveMediaPath(p: unknown, expectedDir: 'originals' | 'thumbs' | 'live'): p is string {
   if (typeof p !== 'string') return false;
   const clean = p.replace(/\\/g, '/').replace(/^\/+/, '');
   if (clean.includes('..') || clean.includes('//')) return false;
   const regex =
     expectedDir === 'originals'
       ? /^originals\/[A-Za-z0-9._-]+$/
-      : /^thumbs\/[A-Za-z0-9._-]+$/;
+      : expectedDir === 'thumbs'
+        ? /^thumbs\/[A-Za-z0-9._-]+$/
+        : /^live\/[A-Za-z0-9._-]+$/;
   return regex.test(clean);
 }
 
@@ -109,6 +111,15 @@ export async function streamLibraryZip(
       // If thumb is missing, restore fallback can reuse original
     }
 
+    if (photo.liveVideoPath) {
+      try {
+        const liveBytes = await fs.readBinary(photo.liveVideoPath);
+        addStoreEntry(photo.liveVideoPath, liveBytes);
+      } catch {
+        // Ignore if live video missing
+      }
+    }
+
     await flush();
     if (zipErr) throw zipErr;
     const pct = Math.min(98, Math.round(10 + ((i + 1) / Math.max(1, totalPhotos)) * 88));
@@ -169,7 +180,8 @@ export async function restoreLibraryZipStream(
 
       if (
         isSafeArchiveMediaPath(cleanName, 'originals') ||
-        isSafeArchiveMediaPath(cleanName, 'thumbs')
+        isSafeArchiveMediaPath(cleanName, 'thumbs') ||
+        isSafeArchiveMediaPath(cleanName, 'live')
       ) {
         const fileParts: Uint8Array[] = [];
         file.ondata = (err, dat, final) => {
@@ -233,6 +245,11 @@ export async function restoreLibraryZipStream(
       if (!isSafeArchiveMediaPath(photo.thumbPath, 'thumbs')) {
         throw new Error(`Invalid backup archive: unsafe thumbPath ${String(photo.thumbPath)}`);
       }
+      if (photo.liveVideoPath !== undefined && photo.liveVideoPath !== null) {
+        if (!isSafeArchiveMediaPath(photo.liveVideoPath, 'live')) {
+          throw new Error(`Invalid backup archive: unsafe liveVideoPath ${String(photo.liveVideoPath)}`);
+        }
+      }
       const cleanOrig = photo.originalPath.replace(/\\/g, '/').replace(/^\/+/, '');
       if (!stagedKeys.has(cleanOrig)) {
         throw new Error(`Invalid backup archive: missing original photo binary ${cleanOrig}`);
@@ -264,6 +281,20 @@ export async function restoreLibraryZipStream(
 
       photo.originalPath = origKey;
       photo.thumbPath = thumbKey;
+      if (photo.liveVideoPath) {
+        const liveKey = photo.liveVideoPath.replace(/\\/g, '/').replace(/^\/+/, '');
+        if (stagedKeys.has(liveKey)) {
+          const liveBytes = await fs.readBinary(`${STAGING_PREFIX}/${liveKey}`);
+          await fs.writeBinary(liveKey, liveBytes);
+          await fs.deleteFile(`${STAGING_PREFIX}/${liveKey}`);
+          stagedKeys.delete(liveKey);
+          photo.liveVideoPath = liveKey;
+          photo.isLivePhoto = true;
+        } else {
+          photo.liveVideoPath = undefined;
+          photo.isLivePhoto = false;
+        }
+      }
       onProgress?.(Math.min(95, Math.round(62 + ((i + 1) / Math.max(1, total)) * 32)));
     }
 
@@ -274,6 +305,7 @@ export async function restoreLibraryZipStream(
         for (const p of incoming.photos) {
           incomingPaths.add(p.originalPath);
           incomingPaths.add(p.thumbPath);
+          if (p.liveVideoPath) incomingPaths.add(p.liveVideoPath);
         }
         for (const oldP of existing.photos) {
           if (!incomingPaths.has(oldP.originalPath)) {
@@ -281,6 +313,9 @@ export async function restoreLibraryZipStream(
           }
           if (!incomingPaths.has(oldP.thumbPath)) {
             await fs.deleteFile(oldP.thumbPath);
+          }
+          if (oldP.liveVideoPath && !incomingPaths.has(oldP.liveVideoPath)) {
+            await fs.deleteFile(oldP.liveVideoPath);
           }
         }
       }

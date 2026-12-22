@@ -10,6 +10,27 @@ export type WatermarkTemplateId = 'master-bar' | 'liquid-badge' | 'corner-sign' 
 
 export type ViewerMode = 'Browse1X' | 'Flip3D' | 'ZoomRaw';
 
+export type ThemeMode = 'dark' | 'light' | 'system';
+
+export type HapticLevel = 'off' | 'soft' | 'medium' | 'strong';
+
+export type PhotoSortBy =
+  | 'importedDesc'
+  | 'importedAsc'
+  | 'capturedDesc'
+  | 'capturedAsc'
+  | 'ratingDesc'
+  | 'sizeDesc'
+  | 'focalAsc';
+
+export type SlideshowStyle = 'kenburns' | 'crossfade' | 'filmSlide' | 'flip3d';
+
+export interface ManualLocation {
+  latitude: number;
+  longitude: number;
+  label?: string;
+}
+
 export interface ExifMeta {
   make?: string;
   model?: string;
@@ -19,6 +40,12 @@ export interface ExifMeta {
   fNumber?: number;
   exposureTime?: string;
   iso?: number;
+  exposureBias?: number;
+  meteringMode?: string;
+  whiteBalance?: string;
+  flash?: string;
+  colorSpace?: string;
+  software?: string;
   capturedAt?: number;
   latitude?: number;
   longitude?: number;
@@ -57,6 +84,10 @@ export interface PhotoItem {
   isMasterpiece: boolean;
   framingMode: FramingMode;
   backNote: BackSideNote;
+  isLivePhoto?: boolean;
+  liveVideoPath?: string;
+  liveMimeType?: string;
+  manualLocation?: ManualLocation;
   isSample?: boolean;
 }
 
@@ -92,7 +123,11 @@ export interface AppSettings {
   defaultViewMode: GalleryViewMode;
   defaultFramingMode: FramingMode;
   slideshowIntervalSec: 3 | 5 | 8;
+  slideshowStyle: SlideshowStyle;
   activeWatermarkPresetId: string;
+  themeMode: ThemeMode;
+  hapticLevel: HapticLevel;
+  defaultSortBy: PhotoSortBy;
 }
 
 export interface LibrarySnapshot {
@@ -109,8 +144,10 @@ export interface GalleryFilter {
   focalLength?: string;
   cameraModel?: string;
   onlyMasterpiece?: boolean;
+  onlyLive?: boolean;
   minRating?: number;
   searchQuery?: string;
+  sortBy?: PhotoSortBy;
 }
 
 export interface RawPhotoInput {
@@ -120,7 +157,21 @@ export interface RawPhotoInput {
   albumIds?: string[];
   initialNote?: Partial<BackSideNote>;
   exifOverride?: ExifMeta;
+  liveVideoBytes?: Uint8Array;
+  liveMimeType?: string;
   isSample?: boolean;
+}
+
+export interface NativeCopiedPhotoInput {
+  photoId: string;
+  fileName: string;
+  mimeType: string;
+  byteSize: number;
+  originalPath: string;
+  liveVideoPath?: string;
+  liveMimeType?: string;
+  albumIds?: string[];
+  initialNote?: Partial<BackSideNote>;
 }
 
 export const DEFAULT_BACK_SIDE_NOTE: BackSideNote = {
@@ -217,5 +268,9 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   defaultViewMode: 'masonry',
   defaultFramingMode: 'borderless',
   slideshowIntervalSec: 5,
+  slideshowStyle: 'kenburns',
   activeWatermarkPresetId: 'wm-master-light',
+  themeMode: 'dark',
+  hapticLevel: 'medium',
+  defaultSortBy: 'importedDesc',
 };

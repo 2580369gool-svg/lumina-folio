@@ -4,6 +4,7 @@ import {
   formatFocalLengthLabel,
   parseExifFromBytes,
 } from '../media/exif-palette';
+import { extractMotionPhotoVideo } from '../media/motion-photo';
 import {
   DEFAULT_APP_SETTINGS,
   DEFAULT_BACK_SIDE_NOTE,
@@ -13,7 +14,9 @@ import {
   type BackSideNote,
   type GalleryFilter,
   type LibrarySnapshot,
+  type NativeCopiedPhotoInput,
   type PhotoItem,
+  type PhotoSortBy,
   type RawPhotoInput,
   type WatermarkPreset,
 } from '../types/library';
@@ -42,7 +45,7 @@ export function sanitizeImportedTitle(rawNameOrTitle?: string): string {
   if (!base) return '';
   if (/^\d+$/.test(base)) return '';
   if (/^(msf|image|document|media|raw)[:_-]?\d+$/i.test(base)) return '';
-  if (/^(IMG|DSC|PXL|MVIMG|VID|Screenshot|mmexport|wx_camera|Photo| Burst)[_-]?\d[\d_-]*$/i.test(base)) {
+  if (/^(IMG|DSC|PXL|MVIMG|VID|Screenshot|mmexport|wx_camera|Photo| Burst|LuminaCam)[_-]?\d[\d_-]*$/i.test(base)) {
     return '';
   }
   return base;
@@ -53,12 +56,17 @@ export interface LibraryRepoOptions {
   exifParser?: typeof parseExifFromBytes;
 }
 
+export function makePhotoId(): string {
+  const rand = Math.random().toString(36).slice(2, 10);
+  return `photo_${Date.now().toString(36)}_${rand}`;
+}
+
 function makeId(prefix: string): string {
   const rand = Math.random().toString(36).slice(2, 10);
   return `${prefix}_${Date.now().toString(36)}_${rand}`;
 }
 
-function guessExtension(fileName: string, mimeType: string): string {
+export function guessExtension(fileName: string, mimeType: string): string {
   const match = /\.([a-zA-Z0-9]{2,5})$/.exec(fileName.trim());
   if (match) return match[1].toLowerCase();
   if (mimeType.includes('png')) return 'png';
@@ -70,7 +78,7 @@ function guessExtension(fileName: string, mimeType: string): string {
 
 export function createEmptyLibrarySnapshot(): LibrarySnapshot {
   return {
-    version: 1,
+    version: 2,
     nextCollectionSeq: 1,
     photos: [],
     albums: [],
@@ -104,7 +112,10 @@ export class LibraryRepository {
     const cleanedPhotos = stored.photos.map((p) => {
       if (p?.backNote && typeof p.backNote.title === 'string') {
         const cleaned = sanitizeImportedTitle(p.backNote.title);
-        if (cleaned !== p.backNote.title && (/^\d+$/.test(p.backNote.title.trim()) || /^(msf|image):/i.test(p.backNote.title.trim()))) {
+        if (
+          cleaned !== p.backNote.title &&
+          (/^\d+$/.test(p.backNote.title.trim()) || /^(msf|image):/i.test(p.backNote.title.trim()))
+        ) {
           return {
             ...p,
             backNote: {
@@ -117,7 +128,7 @@ export class LibraryRepository {
       return p;
     });
     const hydrated: LibrarySnapshot = {
-      version: stored.version ?? 1,
+      version: Math.max(2, stored.version ?? 1),
       nextCollectionSeq: stored.nextCollectionSeq ?? cleanedPhotos.length + 1,
       photos: cleanedPhotos,
       albums: Array.isArray(stored.albums) ? stored.albums : [],
@@ -138,7 +149,7 @@ export class LibraryRepository {
 
   async importOriginalPhoto(input: RawPhotoInput): Promise<PhotoItem> {
     const snap = await this.loadSnapshot();
-    const id = makeId('photo');
+    const id = makePhotoId();
     const ext = guessExtension(input.fileName, input.mimeType);
     const originalPath = `originals/${id}.${ext}`;
     const thumbPath = `thumbs/${id}.jpg`;
@@ -146,14 +157,30 @@ export class LibraryRepository {
     // 1. Write 100% untouched raw bytes first
     await this.fs.writeBinary(originalPath, input.bytes);
 
-    // 2. Parse EXIF & build lightweight 1440px preview + ambient 3-color palette
+    // 2. Detect embedded OPPO / Android Motion Photo video stream or save paired live video
+    let liveVideoPath: string | undefined;
+    let liveMimeType: string | undefined;
+    if (input.liveVideoBytes && input.liveVideoBytes.byteLength > 0) {
+      const liveExt = input.liveMimeType?.includes('quicktime') ? 'mov' : 'mp4';
+      liveVideoPath = `live/${id}.${liveExt}`;
+      liveMimeType = input.liveMimeType || 'video/mp4';
+      await this.fs.writeBinary(liveVideoPath, input.liveVideoBytes);
+    } else {
+      const embedded = extractMotionPhotoVideo(input.bytes);
+      if (embedded) {
+        liveVideoPath = `live/${id}.mp4`;
+        liveMimeType = embedded.mimeType;
+        await this.fs.writeBinary(liveVideoPath, embedded.videoBytes);
+      }
+    }
+
+    // 3. Parse EXIF & build lightweight preview + ambient 3-color palette
     const parsedExif = await this.exifParser(input.bytes);
     const exif = { ...parsedExif, ...(input.exifOverride ?? {}) };
     let preview: Awaited<ReturnType<typeof buildPreviewAndPalette>>;
     try {
       preview = await this.previewBuilder(input.bytes, input.mimeType, exif.orientation);
     } catch {
-      // Undecodable format in WebView (e.g. HEIF): keep the 1:1 original, show a placeholder preview.
       preview = await buildPlaceholderPreview(input.fileName);
     }
     await this.fs.writeBinary(thumbPath, preview.thumbBytes);
@@ -188,13 +215,93 @@ export class LibraryRepository {
       isMasterpiece: false,
       framingMode: snap.settings.defaultFramingMode,
       backNote,
+      isLivePhoto: Boolean(liveVideoPath),
+      liveVideoPath,
+      liveMimeType,
       isSample: input.isSample,
     };
 
     snap.nextCollectionSeq = seq + 1;
     snap.photos.unshift(item);
 
-    // Auto-assign album cover if target album has none yet
+    if (item.albumIds.length > 0) {
+      for (const alb of snap.albums) {
+        if (item.albumIds.includes(alb.id) && !alb.coverPhotoId) {
+          alb.coverPhotoId = item.id;
+        }
+      }
+    }
+
+    await this.persist(snap);
+    return structuredClone(item);
+  }
+
+  /**
+   * Registers an original photo whose raw bytes were already streamed straight to `originals/<id>.<ext>`
+   * on the native Java background thread (e.g. via `MediaStore.setRequireOriginal` or system camera).
+   */
+  async importNativeCopiedPhoto(input: NativeCopiedPhotoInput): Promise<PhotoItem> {
+    const snap = await this.loadSnapshot();
+    const id = input.photoId;
+    const thumbPath = `thumbs/${id}.jpg`;
+    const rawBytes = await this.fs.readBinary(input.originalPath);
+
+    let liveVideoPath = input.liveVideoPath;
+    let liveMimeType = input.liveMimeType;
+    if (!liveVideoPath) {
+      const embedded = extractMotionPhotoVideo(rawBytes);
+      if (embedded) {
+        liveVideoPath = `live/${id}.mp4`;
+        liveMimeType = embedded.mimeType;
+        await this.fs.writeBinary(liveVideoPath, embedded.videoBytes);
+      }
+    }
+
+    const exif = await this.exifParser(rawBytes);
+    let preview: Awaited<ReturnType<typeof buildPreviewAndPalette>>;
+    try {
+      preview = await this.previewBuilder(rawBytes, input.mimeType, exif.orientation);
+    } catch {
+      preview = await buildPlaceholderPreview(input.fileName);
+    }
+    await this.fs.writeBinary(thumbPath, preview.thumbBytes);
+
+    const seq = snap.nextCollectionSeq;
+    const collectionNumber = `NO.${String(seq).padStart(3, '0')}`;
+    const now = Date.now();
+    const baseTitle = sanitizeImportedTitle(input.fileName);
+
+    const item: PhotoItem = {
+      id,
+      collectionNumber,
+      fileName: input.fileName,
+      mimeType: input.mimeType || 'image/jpeg',
+      byteSize: input.byteSize || rawBytes.byteLength,
+      width: preview.width,
+      height: preview.height,
+      originalPath: input.originalPath,
+      thumbPath,
+      importedAt: now,
+      capturedAt: exif.capturedAt ?? now,
+      exif,
+      palette: preview.palette,
+      albumIds: input.albumIds ? [...input.albumIds] : [],
+      rating: 5,
+      isMasterpiece: false,
+      framingMode: snap.settings.defaultFramingMode,
+      backNote: {
+        ...DEFAULT_BACK_SIDE_NOTE,
+        title: input.initialNote?.title !== undefined ? input.initialNote.title : baseTitle,
+        ...input.initialNote,
+      },
+      isLivePhoto: Boolean(liveVideoPath),
+      liveVideoPath,
+      liveMimeType,
+    };
+
+    snap.nextCollectionSeq = seq + 1;
+    snap.photos.unshift(item);
+
     if (item.albumIds.length > 0) {
       for (const alb of snap.albums) {
         if (item.albumIds.includes(alb.id) && !alb.coverPhotoId) {
@@ -218,7 +325,7 @@ export class LibraryRepository {
 
   async updatePhotoMeta(
     photoId: string,
-    patch: Partial<Pick<PhotoItem, 'rating' | 'isMasterpiece' | 'framingMode' | 'albumIds'>>
+    patch: Partial<Pick<PhotoItem, 'rating' | 'isMasterpiece' | 'framingMode' | 'albumIds' | 'manualLocation'>>
   ): Promise<PhotoItem> {
     const snap = await this.loadSnapshot();
     const target = snap.photos.find((p) => p.id === photoId);
@@ -235,6 +342,9 @@ export class LibraryRepository {
     const [removed] = snap.photos.splice(idx, 1);
     await this.fs.deleteFile(removed.originalPath);
     await this.fs.deleteFile(removed.thumbPath);
+    if (removed.liveVideoPath) {
+      await this.fs.deleteFile(removed.liveVideoPath);
+    }
 
     for (const alb of snap.albums) {
       if (alb.coverPhotoId === photoId) {
@@ -251,6 +361,9 @@ export class LibraryRepository {
     for (const sample of samples) {
       await this.fs.deleteFile(sample.originalPath);
       await this.fs.deleteFile(sample.thumbPath);
+      if (sample.liveVideoPath) {
+        await this.fs.deleteFile(sample.liveVideoPath);
+      }
     }
     snap.photos = snap.photos.filter((p) => !p.isSample);
     await this.persist(snap);
@@ -271,7 +384,10 @@ export class LibraryRepository {
     return structuredClone(album);
   }
 
-  async updateAlbum(albumId: string, patch: Partial<Pick<Album, 'name' | 'description' | 'coverPhotoId'>>): Promise<Album> {
+  async updateAlbum(
+    albumId: string,
+    patch: Partial<Pick<Album, 'name' | 'description' | 'coverPhotoId'>>
+  ): Promise<Album> {
     const snap = await this.loadSnapshot();
     const album = snap.albums.find((a) => a.id === albumId);
     if (!album) throw new Error(`Album not found: ${albumId}`);
@@ -314,17 +430,94 @@ export function getPhotoFocalLabel(photo: PhotoItem): string | null {
   return formatFocalLengthLabel(photo.exif?.focalLengthEquivalent ?? photo.exif?.focalLength);
 }
 
+export function getPhotoFocalNumber(photo: PhotoItem): number {
+  const val = photo.exif?.focalLengthEquivalent ?? photo.exif?.focalLength;
+  return typeof val === 'number' && Number.isFinite(val) && val > 0 ? val : 9999;
+}
+
+export function getEffectivePhotoCoordinates(
+  photo: PhotoItem
+): { latitude: number; longitude: number; isManual: boolean } | null {
+  if (
+    photo.manualLocation &&
+    Number.isFinite(photo.manualLocation.latitude) &&
+    Number.isFinite(photo.manualLocation.longitude)
+  ) {
+    return {
+      latitude: photo.manualLocation.latitude,
+      longitude: photo.manualLocation.longitude,
+      isManual: true,
+    };
+  }
+  if (
+    typeof photo.exif?.latitude === 'number' &&
+    Number.isFinite(photo.exif.latitude) &&
+    typeof photo.exif?.longitude === 'number' &&
+    Number.isFinite(photo.exif.longitude)
+  ) {
+    return {
+      latitude: photo.exif.latitude,
+      longitude: photo.exif.longitude,
+      isManual: false,
+    };
+  }
+  return null;
+}
+
+export function sortPhotos(photos: PhotoItem[], sortBy: PhotoSortBy = 'importedDesc'): PhotoItem[] {
+  const copy = [...photos];
+  switch (sortBy) {
+    case 'importedAsc':
+      return copy.sort((a, b) => (a.importedAt || 0) - (b.importedAt || 0));
+    case 'capturedDesc':
+      return copy.sort(
+        (a, b) =>
+          (b.capturedAt ?? b.exif?.capturedAt ?? b.importedAt ?? 0) -
+          (a.capturedAt ?? a.exif?.capturedAt ?? a.importedAt ?? 0)
+      );
+    case 'capturedAsc':
+      return copy.sort(
+        (a, b) =>
+          (a.capturedAt ?? a.exif?.capturedAt ?? a.importedAt ?? 0) -
+          (b.capturedAt ?? b.exif?.capturedAt ?? b.importedAt ?? 0)
+      );
+    case 'ratingDesc':
+      return copy.sort((a, b) => {
+        if (Boolean(b.isMasterpiece) !== Boolean(a.isMasterpiece)) {
+          return b.isMasterpiece ? 1 : -1;
+        }
+        if ((b.rating || 0) !== (a.rating || 0)) {
+          return (b.rating || 0) - (a.rating || 0);
+        }
+        return (b.importedAt || 0) - (a.importedAt || 0);
+      });
+    case 'sizeDesc':
+      return copy.sort((a, b) => (b.byteSize || 0) - (a.byteSize || 0));
+    case 'focalAsc':
+      return copy.sort((a, b) => getPhotoFocalNumber(a) - getPhotoFocalNumber(b));
+    case 'importedDesc':
+    default:
+      return copy.sort((a, b) => (b.importedAt || 0) - (a.importedAt || 0));
+  }
+}
+
 export function aggregateFacets(photos: PhotoItem[]): {
   focalLengths: string[];
   cameras: string[];
   masterpieceCount: number;
+  liveCount: number;
+  locatedCount: number;
 } {
   const focalMap = new Map<string, number>();
   const cameraSet = new Set<string>();
   let masterpieceCount = 0;
+  let liveCount = 0;
+  let locatedCount = 0;
 
   for (const p of photos) {
     if (p.isMasterpiece) masterpieceCount += 1;
+    if (p.isLivePhoto) liveCount += 1;
+    if (getEffectivePhotoCoordinates(p)) locatedCount += 1;
     const fl = getPhotoFocalLabel(p);
     if (fl) {
       focalMap.set(fl, parseInt(fl, 10) || 0);
@@ -342,14 +535,17 @@ export function aggregateFacets(photos: PhotoItem[]): {
     focalLengths,
     cameras: Array.from(cameraSet).sort(),
     masterpieceCount,
+    liveCount,
+    locatedCount,
   };
 }
 
-export function queryPhotos(photos: PhotoItem[], filter: GalleryFilter): PhotoItem[] {
+export function queryPhotos(photos: PhotoItem[], filter: GalleryFilter, defaultSort: PhotoSortBy = 'importedDesc'): PhotoItem[] {
   const q = filter.searchQuery?.trim().toLowerCase();
-  return photos.filter((p) => {
+  const filtered = photos.filter((p) => {
     if (filter.albumId && !p.albumIds.includes(filter.albumId)) return false;
     if (filter.onlyMasterpiece && !p.isMasterpiece) return false;
+    if (filter.onlyLive && !p.isLivePhoto) return false;
     if (typeof filter.minRating === 'number' && p.rating < filter.minRating) return false;
     if (filter.focalLength && getPhotoFocalLabel(p) !== filter.focalLength) return false;
     if (filter.cameraModel && p.exif?.model !== filter.cameraModel) return false;
@@ -358,6 +554,7 @@ export function queryPhotos(photos: PhotoItem[], filter: GalleryFilter): PhotoIt
         p.backNote?.title,
         p.backNote?.content,
         p.backNote?.locationText,
+        p.manualLocation?.label,
         p.exif?.model,
         p.exif?.lensModel,
         p.collectionNumber,
@@ -369,4 +566,5 @@ export function queryPhotos(photos: PhotoItem[], filter: GalleryFilter): PhotoIt
     }
     return true;
   });
+  return sortPhotos(filtered, filter.sortBy ?? defaultSort);
 }

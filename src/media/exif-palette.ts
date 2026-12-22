@@ -64,6 +64,26 @@ export async function parseExifFromBytes(bytes: Uint8Array): Promise<ExifMeta> {
       meta.iso = Math.round(isoVal);
     }
 
+    const bias = parsed.ExposureBiasValue ?? parsed.ExposureCompensation;
+    if (typeof bias === 'number' && Number.isFinite(bias)) {
+      meta.exposureBias = Number(bias.toFixed(2));
+    }
+    if (parsed.MeteringMode !== undefined && parsed.MeteringMode !== null) {
+      meta.meteringMode = String(parsed.MeteringMode);
+    }
+    if (parsed.WhiteBalance !== undefined && parsed.WhiteBalance !== null) {
+      meta.whiteBalance = String(parsed.WhiteBalance);
+    }
+    if (parsed.Flash !== undefined && parsed.Flash !== null) {
+      meta.flash = String(parsed.Flash);
+    }
+    if (parsed.ColorSpace !== undefined && parsed.ColorSpace !== null) {
+      meta.colorSpace = parsed.ColorSpace === 1 ? 'sRGB' : parsed.ColorSpace === 65535 ? 'Display P3 / Uncalibrated' : String(parsed.ColorSpace);
+    }
+    if (typeof parsed.Software === 'string' && parsed.Software.trim()) {
+      meta.software = parsed.Software.trim();
+    }
+
     const dt = parsed.DateTimeOriginal ?? parsed.CreateDate ?? parsed.ModifyDate;
     if (dt instanceof Date && !Number.isNaN(dt.getTime())) {
       meta.capturedAt = dt.getTime();
