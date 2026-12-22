@@ -5,13 +5,19 @@ import '@fontsource/cormorant-garamond/600-italic.css';
 import '@fontsource/jetbrains-mono/500.css';
 import '@fontsource/noto-serif-sc/400.css';
 import '@fontsource/noto-serif-sc/700.css';
+import 'leaflet/dist/leaflet.css';
 import 'lxgw-wenkai-webfont/lxgwwenkai-regular.css';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
+import { installNonInputSelectionGuard } from './state/scroll-lock';
 import './styles/liquid-glass.css';
 import './styles/animations.css';
 import './styles/components.css';
+
+if (typeof document !== 'undefined') {
+  installNonInputSelectionGuard(document);
+}
 
 if (typeof window !== 'undefined' && Capacitor.isNativePlatform()) {
   void StatusBar.setOverlaysWebView({ overlay: true }).catch(() => undefined);

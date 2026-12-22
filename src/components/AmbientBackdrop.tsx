@@ -30,7 +30,7 @@ export function AmbientBackdrop({ palette, intensity = 1, local = false }: Ambie
           radial-gradient(circle at 18% 14%, ${a}${alphaA} 0%, transparent 56%),
           radial-gradient(circle at 84% 82%, ${b}${alphaB} 0%, transparent 58%),
           radial-gradient(circle at 50% 46%, ${c}${alphaC} 0%, transparent 62%),
-          #06070b
+          var(--bg-obsidian)
         `,
       }}
     />
