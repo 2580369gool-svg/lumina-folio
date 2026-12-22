@@ -1169,3 +1169,92 @@
   width: 15px;
   height: 15px;
 }
+
+/* ==================== Footprint Map (Leaflet Dark/Light + Thumbnail Pins) ==================== */
+.footprint-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.footprint-map-frame {
+  position: relative;
+  width: 100%;
+  height: min(56dvh, 450px);
+  border-radius: 22px;
+  overflow: hidden;
+  border: 0.5px solid rgba(255, 255, 255, 0.22);
+  box-shadow: 0 16px 38px rgba(0, 0, 0, 0.42);
+  background: #0b101b;
+  touch-action: none;
+}
+:root[data-theme='light'] .footprint-map-frame {
+  border-color: rgba(15, 23, 42, 0.14);
+  background: #e2e8f0;
+  box-shadow: 0 14px 32px rgba(15, 23, 42, 0.12);
+}
+.footprint-map-frame.is-dark-autonavi .leaflet-tile-pane {
+  filter: invert(0.92) hue-rotate(185deg) brightness(0.88) contrast(1.06);
+}
+.footprint-map-frame .leaflet-control-attribution {
+  font-size: 9px;
+  background: rgba(8, 10, 16, 0.55) !important;
+  color: rgba(255, 255, 255, 0.6) !important;
+  border-radius: 8px 0 0 0;
+  padding: 1px 6px;
+}
+.lumina-map-pin-icon {
+  background: transparent !important;
+  border: none !important;
+}
+.lumina-pin-wrap {
+  position: relative;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  padding: 2px;
+  background: linear-gradient(135deg, #fde68a, #f59e0b);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.55);
+  transition: transform 0.2s ease;
+}
+.lumina-pin-wrap img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 50%;
+  display: block;
+  background: #111827;
+}
+.lumina-pin-count {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 19px;
+  height: 19px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #0f172a;
+  color: #fde68a;
+  border: 1px solid #fde68a;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.64rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.card-live-pill {
+  position: absolute;
+  top: 7px;
+  left: 7px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 0.6rem;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  background: rgba(8, 10, 16, 0.66);
+  border: 0.5px solid rgba(253, 230, 138, 0.5);
+  color: #fef3c7;
+  pointer-events: none;
+}
