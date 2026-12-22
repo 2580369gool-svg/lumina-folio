@@ -244,7 +244,21 @@ export class LibraryRepository {
     const snap = await this.loadSnapshot();
     const id = input.photoId;
     const thumbPath = `thumbs/${id}.jpg`;
-    const rawBytes = await this.fs.readBinary(input.originalPath);
+
+    // Stream directly via WebView C++ _capacitor_file_ URL when available to avoid Base64 3x RAM expansion
+    let rawBytes: Uint8Array;
+    try {
+      const fileUrl = await this.fs.readObjectUrl(input.originalPath, input.mimeType);
+      if (fileUrl.startsWith('http://') || fileUrl.startsWith('https://')) {
+        const resp = await fetch(fileUrl);
+        rawBytes = new Uint8Array(await resp.arrayBuffer());
+      } else {
+        if (fileUrl.startsWith('blob:')) URL.revokeObjectURL(fileUrl);
+        rawBytes = await this.fs.readBinary(input.originalPath);
+      }
+    } catch {
+      rawBytes = await this.fs.readBinary(input.originalPath);
+    }
 
     let liveVideoPath = input.liveVideoPath;
     let liveMimeType = input.liveMimeType;

@@ -688,7 +688,7 @@
   display: flex;
   flex-direction: column;
   padding: 14px 14px 11px;
-  color: var(--text-primary);
+  color: #f8fafc;
   background:
     radial-gradient(circle at 84% 14%, var(--back-tint, rgba(251, 191, 36, 0.22)), transparent 58%),
     linear-gradient(155deg, #222636 0%, #11141e 100%);
@@ -745,7 +745,7 @@
   gap: 6px;
   font-family: 'JetBrains Mono', monospace;
   font-size: 0.58rem;
-  color: var(--text-muted);
+  color: rgba(248, 250, 252, 0.56);
 }
 .polaroid-caption {
   position: absolute;
@@ -1257,4 +1257,39 @@
   border: 0.5px solid rgba(253, 230, 138, 0.5);
   color: #fef3c7;
   pointer-events: none;
+}
+
+/* ==================== Light Theme High-Contrast Readability Overrides ==================== */
+:root[data-theme='light'] .view-switch button.active {
+  color: #ffffff;
+  background: #0f172a;
+  box-shadow: none;
+}
+:root[data-theme='light'] .dock-add-pill {
+  background: linear-gradient(135deg, #fbbf24, #d97706);
+  border-color: rgba(180, 83, 9, 0.65);
+  color: #1c1105;
+}
+:root[data-theme='light'] .plaque-cam {
+  color: #0f172a;
+}
+:root[data-theme='light'] .mode-hint {
+  color: #78350f;
+}
+:root[data-theme='light'] .rating-stars button {
+  color: rgba(15, 23, 42, 0.28);
+}
+:root[data-theme='light'] .rating-stars button.on {
+  color: #d97706;
+}
+:root[data-theme='light'] .mode-toggle {
+  background: rgba(15, 23, 42, 0.08);
+}
+:root[data-theme='light'] .mode-toggle .lg-pill.active {
+  background: #0f172a;
+  color: #ffffff;
+}
+:root[data-theme='light'] .btn-danger {
+  border-color: rgba(220, 38, 38, 0.45) !important;
+  color: #b91c1c !important;
 }

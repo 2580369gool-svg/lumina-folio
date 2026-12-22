@@ -1,5 +1,5 @@
 import { Edit3 } from 'lucide-react';
-import type { RefObject } from 'react';
+import { useEffect, useRef, type RefObject } from 'react';
 import { getPhotoFocalLabel, sanitizeImportedTitle } from '../storage/library-repo';
 import type { BackFontFamily, PhotoItem, WatermarkPreset } from '../types/library';
 import { WatermarkBar, watermarkBarHeight, WatermarkFloating } from './WatermarkOverlay';
@@ -93,6 +93,25 @@ export function PhotoCard3D({
   const resolvedInk = note.inkColor === 'ambient' ? photo.palette[0] || '#FDE68A' : note.inkColor;
   const focalLabel = getPhotoFocalLabel(photo);
   const dateStr = formatCaptureDate(photo.capturedAt ?? photo.importedAt);
+  const videoElRef = useRef<HTMLVideoElement | null>(null);
+
+  useEffect(() => {
+    if (playingLive && liveVideoUrl && videoElRef.current) {
+      const v = videoElRef.current;
+      const p = v.play?.();
+      if (p && typeof p.catch === 'function') {
+        p.catch(() => {
+          v.muted = true;
+          v.play?.().catch(() => undefined);
+        });
+      }
+    }
+  }, [playingLive, liveVideoUrl]);
+
+  const effectiveFontSize =
+    note.content && note.content.length > 140
+      ? '0.76rem'
+      : FONT_SIZE_MAP[note.fontSize];
 
   return (
     <div className="stage-3d-perspective" style={{ touchAction: 'none' }}>
@@ -144,6 +163,7 @@ export function PhotoCard3D({
                 )}
                 {playingLive && liveVideoUrl && (
                   <video
+                    ref={videoElRef}
                     src={liveVideoUrl}
                     autoPlay
                     playsInline
@@ -253,7 +273,7 @@ export function PhotoCard3D({
               style={{
                 textAlign: note.textAlign,
                 color: resolvedInk,
-                fontSize: FONT_SIZE_MAP[note.fontSize],
+                fontSize: effectiveFontSize,
                 fontWeight: note.bold ? 700 : undefined,
                 fontStyle: note.italic ? 'italic' : 'normal',
                 overflow: 'hidden',

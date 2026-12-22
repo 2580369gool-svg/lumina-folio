@@ -28,6 +28,7 @@ import {
   createInitialViewerState,
   isInColorOsEdgeGuard,
   isShowingBackFace,
+  shouldCollapseHeroToCard,
   transitionViewerGesture,
   type HeroOriginRect,
   type ViewerGestureEvent,
@@ -119,10 +120,14 @@ export function ImmersiveViewer({
   const liveZoomRef = useRef({ scale: 1, panX: 0, panY: 0 });
   const live3dRef = useRef({ rotY: 0, rotX: 0 });
   const isGesturingRef = useRef(false);
+  const activePhotoIdRef = useRef<string | undefined>(photo?.id);
+  activePhotoIdRef.current = photo?.id;
+  const didTriggerLongPressLiveRef = useRef(false);
   const rawDecodeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const longPressLiveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const singleTapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const swipeCommitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const closeHeroTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const pointerStartRef = useRef<{
     id: number;
@@ -141,24 +146,29 @@ export function ImmersiveViewer({
 
   const triggerAnimatedClose = () => {
     if (isClosingHero) return;
-    const cardEl = photo
-      ? (document.querySelector(`[data-photo-card-id="${photo.id}"]`) as HTMLElement | null)
-      : null;
-    const rect = cardEl?.getBoundingClientRect();
+    const vw = window.innerWidth || 360;
+    const vh = window.innerHeight || 785;
+    let cardEl: HTMLElement | null = null;
+    if (photo) {
+      const escaped =
+        typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+          ? CSS.escape(photo.id)
+          : photo.id.replace(/"/g, '');
+      cardEl = document.querySelector(`[data-photo-card-id="${escaped}"]`) as HTMLElement | null;
+    }
+    const r = cardEl?.getBoundingClientRect();
+    const rect = r ? { left: r.left, top: r.top, width: r.width, height: r.height } : null;
     const wrap = heroWrapRef.current;
-    if (wrap && rect && rect.width > 12 && rect.height > 12) {
+    if (wrap && shouldCollapseHeroToCard(rect, vw, vh) && rect) {
       setIsClosingHero(true);
-      const vw = window.innerWidth || 360;
-      const vh = window.innerHeight || 785;
       const dx = rect.left + rect.width / 2 - vw / 2;
       const dy = rect.top + rect.height / 2 - vh / 2;
       const s = Math.max(0.2, Math.min(0.92, rect.width / Math.max(120, vw * 0.84)));
       wrap.style.transition = 'transform 0.24s cubic-bezier(0.2, 0.9, 0.22, 1), opacity 0.22s ease';
       wrap.style.transform = `translate3d(${dx}px, ${dy}px, 0) scale(${s})`;
       wrap.style.opacity = '0.18';
-      setTimeout(() => onClose(), 225);
+      closeHeroTimerRef.current = setTimeout(() => onClose(), 225);
     } else {
-      // Review Focus #5: graceful instant/fade close when card is off-screen or unmounted
       onClose();
     }
   };
@@ -229,14 +239,44 @@ export function ImmersiveViewer({
       if (rawDecodeTimerRef.current) clearTimeout(rawDecodeTimerRef.current);
       if (longPressLiveTimerRef.current) clearTimeout(longPressLiveTimerRef.current);
       if (swipeCommitTimerRef.current) clearTimeout(swipeCommitTimerRef.current);
+      if (closeHeroTimerRef.current) clearTimeout(closeHeroTimerRef.current);
     };
   }, []);
 
-  // Reset per-photo state synchronously on photo switch so 3-slide carousel never flashes!
+  // Revoke transient per-viewer blob URLs on replacement or unmount
+  useEffect(() => {
+    return () => {
+      if (rawUrl && rawUrl.startsWith('blob:') && rawUrl !== thumbUrls[photo?.id ?? '']) {
+        URL.revokeObjectURL(rawUrl);
+      }
+    };
+  }, [rawUrl, photo?.id, thumbUrls]);
+
+  useEffect(() => {
+    return () => {
+      if (liveVideoUrl && liveVideoUrl.startsWith('blob:')) {
+        URL.revokeObjectURL(liveVideoUrl);
+      }
+    };
+  }, [liveVideoUrl]);
+
+  // Reset per-photo state synchronously on photo switch so 3-slide carousel & 3D slab never flash!
   useLayoutEffect(() => {
+    if (rawDecodeTimerRef.current) {
+      clearTimeout(rawDecodeTimerRef.current);
+      rawDecodeTimerRef.current = null;
+    }
+    if (swipeCommitTimerRef.current) {
+      clearTimeout(swipeCommitTimerRef.current);
+      swipeCommitTimerRef.current = null;
+    }
     if (carouselTrackRef.current) {
       carouselTrackRef.current.style.transition = 'none';
       carouselTrackRef.current.style.transform = 'translate3d(0, 0, 0)';
+    }
+    if (slabRef.current) {
+      slabRef.current.style.transition = 'none';
+      slabRef.current.style.transform = 'rotateY(0deg) rotateX(0deg)';
     }
     const next = transitionViewerGesture(gStateRef.current, { type: 'PHOTO_CHANGED' }).state;
     gStateRef.current = next;
@@ -250,16 +290,32 @@ export function ImmersiveViewer({
     setConfirmDeleteOpen(false);
   }, [photo?.id]);
 
-  // Deferred 50MP High-Res Original Decode: NEVER decode mid-pinch! Wait 180ms after gesture settles.
+  // Deferred 50MP High-Res Original Decode with strict photo-ID & mode race guard
   const scheduleDeferredRawDecode = () => {
     if (rawDecodeTimerRef.current) clearTimeout(rawDecodeTimerRef.current);
+    const targetPhoto = photo;
+    if (!targetPhoto) return;
+    const expectedId = targetPhoto.id;
     rawDecodeTimerRef.current = setTimeout(() => {
-      if (!photo || gStateRef.current.mode !== 'ZoomRaw' || isGesturingRef.current) return;
-      void onLoadOriginalUrl(photo).then((u) => {
-        if (!u) return;
+      if (
+        activePhotoIdRef.current !== expectedId ||
+        gStateRef.current.mode !== 'ZoomRaw' ||
+        isGesturingRef.current
+      ) {
+        return;
+      }
+      void onLoadOriginalUrl(targetPhoto).then((u) => {
+        if (!u || activePhotoIdRef.current !== expectedId || gStateRef.current.mode !== 'ZoomRaw') {
+          if (u && u.startsWith('blob:')) URL.revokeObjectURL(u);
+          return;
+        }
         const preImg = new Image();
         preImg.src = u;
         const commit = () => {
+          if (activePhotoIdRef.current !== expectedId || gStateRef.current.mode !== 'ZoomRaw') {
+            if (u.startsWith('blob:')) URL.revokeObjectURL(u);
+            return;
+          }
           setRawUrl(u);
           setRawReady(true);
         };
@@ -302,6 +358,10 @@ export function ImmersiveViewer({
   };
 
   const resetZoomSmoothly = () => {
+    if (rawDecodeTimerRef.current) {
+      clearTimeout(rawDecodeTimerRef.current);
+      rawDecodeTimerRef.current = null;
+    }
     const res = transitionViewerGesture(gStateRef.current, { type: 'PINCH_ZOOM', scale: 1 });
     gStateRef.current = res.state;
     liveZoomRef.current = { scale: 1, panX: 0, panY: 0 };
@@ -339,17 +399,22 @@ export function ImmersiveViewer({
 
   const startLivePhotoPlayback = async () => {
     if (!photo.isLivePhoto || !photo.liveVideoPath || !onLoadLiveVideoUrl) return;
+    const expectedId = photo.id;
     void triggerLivePhotoHaptic();
     let url = liveVideoUrl;
     if (!url) {
       try {
         url = await onLoadLiveVideoUrl(photo);
+        if (activePhotoIdRef.current !== expectedId) {
+          if (url && url.startsWith('blob:')) URL.revokeObjectURL(url);
+          return;
+        }
         setLiveVideoUrl(url);
       } catch {
         return;
       }
     }
-    if (url) {
+    if (url && activePhotoIdRef.current === expectedId) {
       setPlayingLive(true);
     }
   };
@@ -389,6 +454,11 @@ export function ImmersiveViewer({
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if ((e.target as HTMLElement).closest('button')) return;
+    if (swipeCommitTimerRef.current) {
+      clearTimeout(swipeCommitTimerRef.current);
+      swipeCommitTimerRef.current = null;
+    }
+    didTriggerLongPressLiveRef.current = false;
     const vw = window.innerWidth || 360;
     activeTouchesRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
@@ -457,6 +527,7 @@ export function ImmersiveViewer({
       longPressLiveTimerRef.current = setTimeout(() => {
         longPressLiveTimerRef.current = null;
         if (pointerStartRef.current && !pointerStartRef.current.moved) {
+          didTriggerLongPressLiveRef.current = true;
           void startLivePhotoPlayback();
         }
       }, 265);
@@ -611,8 +682,13 @@ export function ImmersiveViewer({
     const start = pointerStartRef.current;
     pointerStartRef.current = null;
 
+    const wasLongPressLive = didTriggerLongPressLiveRef.current;
+    didTriggerLongPressLiveRef.current = false;
     if (playingLive) {
       setPlayingLive(false);
+    }
+    if (wasLongPressLive) {
+      return;
     }
 
     if (!start || start.id !== e.pointerId) return;

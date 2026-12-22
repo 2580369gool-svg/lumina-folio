@@ -14,6 +14,17 @@ export interface HeroOriginRect {
   height: number;
 }
 
+export function shouldCollapseHeroToCard(
+  rect: HeroOriginRect | null | undefined,
+  viewportW: number,
+  viewportH: number
+): boolean {
+  if (!rect || rect.width <= 12 || rect.height <= 12) return false;
+  const bottom = rect.top + rect.height;
+  const right = rect.left + rect.width;
+  return bottom > 0 && rect.top < viewportH && right > 0 && rect.left < viewportW;
+}
+
 export interface ViewerGestureState {
   mode: ViewerMode;
   rotationY: number;

@@ -12,13 +12,13 @@ export interface ExtractedMotionVideo {
 
 function hasIsoBmffFtyp(bytes: Uint8Array, offset: number): boolean {
   if (offset <= 0 || offset + 12 > bytes.byteLength) return false;
-  // ISO BMFF box header: [4-byte big-endian box size][4-byte 'ftyp' type]
+  const remaining = bytes.byteLength - offset;
   const boxSize =
     ((bytes[offset] << 24) >>> 0) +
     (bytes[offset + 1] << 16) +
     (bytes[offset + 2] << 8) +
     bytes[offset + 3];
-  if (boxSize < 12 || boxSize > 128) return false;
+  if (boxSize < 12 || boxSize > 128 || boxSize > remaining) return false;
   return (
     bytes[offset + 4] === 0x66 && // 'f'
     bytes[offset + 5] === 0x74 && // 't'
@@ -30,19 +30,21 @@ function hasIsoBmffFtyp(bytes: Uint8Array, offset: number): boolean {
 export function extractMotionPhotoVideo(bytes: Uint8Array): ExtractedMotionVideo | null {
   if (!bytes || bytes.byteLength < 32) return null;
 
-  // Scan the leading 256 KB header where JPEG APP1 / HEIC XMP metadata resides
   const headerLen = Math.min(bytes.byteLength, 256 * 1024);
   const headerText = new TextDecoder('latin1').decode(bytes.subarray(0, headerLen));
 
+  // Honor explicit disabled flags (e.g. GCamera:MotionPhoto="0" or MicroVideo="0") immediately
+  if (/(?:MotionPhoto|MicroVideo)\s*=\s*["']0["']/i.test(headerText)) {
+    return null;
+  }
+
   const candidateLengths: number[] = [];
 
-  // Format 1: GCamera:MicroVideoOffset="12345" or <GCamera:MicroVideoOffset>12345</GCamera:MicroVideoOffset>
   const microAttr = /MicroVideoOffset\s*=\s*["'](\d+)["']/i.exec(headerText);
   if (microAttr) candidateLengths.push(Number(microAttr[1]));
   const microTag = /<[^:>]*:?MicroVideoOffset>\s*(\d+)\s*</i.exec(headerText);
   if (microTag) candidateLengths.push(Number(microTag[1]));
 
-  // Format 2: Android 14~17 / ColorOS 17 Camera V2 Container:Item with Semantic="MotionPhoto" & Item:Length="..."
   const itemBlockRegex = /<(?:Container:Item|rdf:li|Item)\b[^>]*>/gi;
   let blockMatch: RegExpExecArray | null;
   while ((blockMatch = itemBlockRegex.exec(headerText)) !== null) {
@@ -67,8 +69,8 @@ export function extractMotionPhotoVideo(bytes: Uint8Array): ExtractedMotionVideo
     }
   }
 
-  // Fallback scan only if XMP explicitly declares MotionPhoto="1" or MicroVideo="1" or OplusLivePhoto
-  if (/(?:MotionPhoto|MicroVideo)\s*=\s*["']1["']/i.test(headerText) || /MotionPhoto/i.test(headerText)) {
+  // Fallback tail scan ONLY when XMP explicitly declares MotionPhoto="1" or MicroVideo="1"
+  if (/(?:MotionPhoto|MicroVideo)\s*=\s*["']1["']/i.test(headerText)) {
     const maxTail = Math.min(bytes.byteLength - 4, 20 * 1024 * 1024);
     const startSearch = Math.max(4, bytes.byteLength - maxTail);
     for (let pos = bytes.byteLength - 16; pos >= startSearch; pos--) {

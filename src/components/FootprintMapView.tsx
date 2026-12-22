@@ -12,6 +12,51 @@ export interface FootprintCluster {
   photos: PhotoItem[];
 }
 
+const KRASOVSKY_A = 6378245.0;
+const KRASOVSKY_EE = 0.00669342162296594323;
+
+function isOutOfChinaMainland(lat: number, lng: number): boolean {
+  return lng < 72.004 || lng > 137.8347 || lat < 0.8293 || lat > 55.8271;
+}
+
+function transformLatOffset(x: number, y: number): number {
+  let ret = -100.0 + 2.0 * x + 3.0 * y + 0.2 * y * y + 0.1 * x * y + 0.2 * Math.sqrt(Math.abs(x));
+  ret += ((20.0 * Math.sin(6.0 * x * Math.PI) + 20.0 * Math.sin(2.0 * x * Math.PI)) * 2.0) / 3.0;
+  ret += ((20.0 * Math.sin(y * Math.PI) + 40.0 * Math.sin((y / 3.0) * Math.PI)) * 2.0) / 3.0;
+  ret += ((160.0 * Math.sin((y / 12.0) * Math.PI) + 320 * Math.sin((y * Math.PI) / 30.0)) * 2.0) / 3.0;
+  return ret;
+}
+
+function transformLngOffset(x: number, y: number): number {
+  let ret = 300.0 + x + 2.0 * y + 0.1 * x * x + 0.1 * x * y + 0.1 * Math.sqrt(Math.abs(x));
+  ret += ((20.0 * Math.sin(6.0 * x * Math.PI) + 20.0 * Math.sin(2.0 * x * Math.PI)) * 2.0) / 3.0;
+  ret += ((20.0 * Math.sin(x * Math.PI) + 40.0 * Math.sin((x / 3.0) * Math.PI)) * 2.0) / 3.0;
+  ret += ((150.0 * Math.sin((x / 12.0) * Math.PI) + 300.0 * Math.sin((x / 30.0) * Math.PI)) * 2.0) / 3.0;
+  return ret;
+}
+
+export function wgs84ToGcj02(lat: number, lng: number): { lat: number; lng: number } {
+  if (isOutOfChinaMainland(lat, lng)) return { lat, lng };
+  let dLat = transformLatOffset(lng - 105.0, lat - 35.0);
+  let dLng = transformLngOffset(lng - 105.0, lat - 35.0);
+  const radLat = (lat / 180.0) * Math.PI;
+  let magic = Math.sin(radLat);
+  magic = 1 - KRASOVSKY_EE * magic * magic;
+  const sqrtMagic = Math.sqrt(magic);
+  dLat = (dLat * 180.0) / (((KRASOVSKY_A * (1 - KRASOVSKY_EE)) / (magic * sqrtMagic)) * Math.PI);
+  dLng = (dLng * 180.0) / ((KRASOVSKY_A / sqrtMagic) * Math.cos(radLat) * Math.PI);
+  return { lat: lat + dLat, lng: lng + dLng };
+}
+
+export function gcj02ToWgs84(lat: number, lng: number): { lat: number; lng: number } {
+  if (isOutOfChinaMainland(lat, lng)) return { lat, lng };
+  const shifted = wgs84ToGcj02(lat, lng);
+  return {
+    lat: lat * 2 - shifted.lat,
+    lng: lng * 2 - shifted.lng,
+  };
+}
+
 export function clusterFootprintPhotos(
   photos: PhotoItem[],
   precisionDeg = 0.015
@@ -88,9 +133,21 @@ export function FootprintMapView({
   const leafletMapRef = useRef<L.Map | null>(null);
   const tileLayerRef = useRef<L.TileLayer | null>(null);
   const markersLayerRef = useRef<L.LayerGroup | null>(null);
+  const tileModeRef = useRef<TileSourceMode>(tileMode);
+  tileModeRef.current = tileMode;
+  const assignRef = useRef(onAssignManualLocation);
+  assignRef.current = onAssignManualLocation;
+
   const pickingRef = useRef(pickingForPhoto);
   pickingRef.current = pickingForPhoto;
 
+  const toDisplayLatLng = (lat: number, lng: number, mode: TileSourceMode): [number, number] => {
+    if (mode === 'autonavi') {
+      const g = wgs84ToGcj02(lat, lng);
+      return [g.lat, g.lng];
+    }
+    return [lat, lng];
+  };
   const clusters = useMemo(() => clusterFootprintPhotos(photos, 0.015), [photos]);
   const locatedCount = useMemo(
     () => photos.filter((p) => Boolean(getEffectivePhotoCoordinates(p))).length,
@@ -125,8 +182,11 @@ export function FootprintMapView({
       const firstCoord =
         (focusPhoto && getEffectivePhotoCoordinates(focusPhoto)) ||
         (clusters[0] ? { latitude: clusters[0].latitude, longitude: clusters[0].longitude } : null);
-      const centerLat = firstCoord?.latitude ?? 34.5;
-      const centerLng = firstCoord?.longitude ?? 108.9;
+      const [centerLat, centerLng] = toDisplayLatLng(
+        firstCoord?.latitude ?? 34.5,
+        firstCoord?.longitude ?? 108.9,
+        tileMode
+      );
       const initZoom = firstCoord ? 11 : 4;
 
       const map = L.map(container, {
@@ -141,9 +201,13 @@ export function FootprintMapView({
         const target = pickingRef.current;
         if (!target) return;
         void triggerLightHaptic();
-        void onAssignManualLocation(target.id, {
-          latitude: Number(ev.latlng.lat.toFixed(6)),
-          longitude: Number(ev.latlng.lng.toFixed(6)),
+        const rawCoord =
+          tileModeRef.current === 'autonavi'
+            ? gcj02ToWgs84(ev.latlng.lat, ev.latlng.lng)
+            : { lat: ev.latlng.lat, lng: ev.latlng.lng };
+        void assignRef.current(target.id, {
+          latitude: Number(rawCoord.lat.toFixed(6)),
+          longitude: Number(rawCoord.lng.toFixed(6)),
         });
       });
 
@@ -199,26 +263,38 @@ export function FootprintMapView({
     for (const cluster of clusters) {
       const lead = cluster.photos[0];
       const avatar = thumbUrls[lead.id] || '';
-      const countBadge =
-        cluster.photos.length > 1
-          ? `<span class="lumina-pin-count">${cluster.photos.length}</span>`
-          : '';
-      const imgHtml = avatar
-        ? `<img src="${avatar}" alt="" />`
-        : `<div style="width:100%;height:100%;border-radius:50%;background:#1e293b;"></div>`;
+      const wrapEl = document.createElement('div');
+      wrapEl.className = 'lumina-pin-wrap';
+      if (avatar) {
+        const imgEl = document.createElement('img');
+        imgEl.src = avatar;
+        imgEl.alt = '';
+        wrapEl.appendChild(imgEl);
+      } else {
+        const ph = document.createElement('div');
+        ph.style.cssText = 'width:100%;height:100%;border-radius:50%;background:#1e293b;';
+        wrapEl.appendChild(ph);
+      }
+      if (cluster.photos.length > 1) {
+        const badge = document.createElement('span');
+        badge.className = 'lumina-pin-count';
+        badge.textContent = String(cluster.photos.length);
+        wrapEl.appendChild(badge);
+      }
 
       const icon = L.divIcon({
         className: 'lumina-map-pin-icon',
         iconSize: [46, 46],
         iconAnchor: [23, 23],
-        html: `<div class="lumina-pin-wrap">${imgHtml}${countBadge}</div>`,
+        html: wrapEl,
       });
 
-      const marker = L.marker([cluster.latitude, cluster.longitude], { icon });
+      const [dispLat, dispLng] = toDisplayLatLng(cluster.latitude, cluster.longitude, tileMode);
+      const marker = L.marker([dispLat, dispLng], { icon });
       marker.on('click', () => {
         void triggerLightHaptic();
         setActiveClusterKey(cluster.key);
-        map.flyTo([cluster.latitude, cluster.longitude], Math.max(map.getZoom(), 12), {
+        map.flyTo([dispLat, dispLng], Math.max(map.getZoom(), 12), {
           duration: 0.45,
         });
       });
@@ -231,7 +307,8 @@ export function FootprintMapView({
     if (!focusPhoto || !leafletMapRef.current || tileMode === 'offline') return;
     const coords = getEffectivePhotoCoordinates(focusPhoto);
     if (coords) {
-      leafletMapRef.current.flyTo([coords.latitude, coords.longitude], 13, { duration: 0.5 });
+      const [dispLat, dispLng] = toDisplayLatLng(coords.latitude, coords.longitude, tileMode);
+      leafletMapRef.current.flyTo([dispLat, dispLng], 13, { duration: 0.5 });
     }
   }, [focusPhoto, tileMode]);
 

@@ -34,7 +34,7 @@ export function App({ fsOverride, previewOverride }: AppProps) {
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
 
   const [activeTab, setActiveTab] = useState<TopTab>('gallery');
-  const [viewerIndex, setViewerIndex] = useState<number | null>(null);
+  const [viewerPhotoId, setViewerPhotoId] = useState<string | null>(null);
   const [viewerOriginRect, setViewerOriginRect] = useState<HeroOriginRect | null>(null);
   const [blindBoxOpen, setBlindBoxOpen] = useState(false);
   const [slideshowOpen, setSlideshowOpen] = useState(false);
@@ -74,10 +74,12 @@ export function App({ fsOverride, previewOverride }: AppProps) {
     }
   }, [store.snapshot.settings.themeMode]);
 
-  // Twitter / X Style Smooth Auto-Hide Header & Floating Dock While Scrolling Gallery
+  // Twitter / X Style Smooth Auto-Hide Header & Floating Dock (Directional Anchor Accumulator for 120Hz)
   useEffect(() => {
     if (typeof window === 'undefined') return;
     let lastY = window.scrollY || 0;
+    let anchorY = lastY;
+    let lastDir: 'up' | 'down' | null = null;
     let ticking = false;
 
     const onScroll = () => {
@@ -86,15 +88,29 @@ export function App({ fsOverride, previewOverride }: AppProps) {
       requestAnimationFrame(() => {
         ticking = false;
         const y = window.scrollY || 0;
-        const dy = y - lastY;
-        if (y < 44) {
-          setChromeHidden(false);
-        } else if (dy > 18 && y > 64) {
-          setChromeHidden(true);
-        } else if (dy < -12) {
-          setChromeHidden(false);
-        }
+        const step = y - lastY;
         lastY = y;
+
+        if (y < 44) {
+          anchorY = y;
+          lastDir = null;
+          setChromeHidden(false);
+          return;
+        }
+        if (Math.abs(step) < 0.5) return;
+        const dir: 'up' | 'down' = step > 0 ? 'down' : 'up';
+        if (dir !== lastDir) {
+          anchorY = y;
+          lastDir = dir;
+        }
+        const deltaFromAnchor = y - anchorY;
+        if (deltaFromAnchor > 26 && y > 64) {
+          setChromeHidden(true);
+          anchorY = y;
+        } else if (deltaFromAnchor < -16) {
+          setChromeHidden(false);
+          anchorY = y;
+        }
       });
     };
 
@@ -104,6 +120,9 @@ export function App({ fsOverride, previewOverride }: AppProps) {
 
   useEffect(() => {
     setChromeHidden(false);
+    if (activeTab !== 'map') {
+      setMapPickingPhoto(null);
+    }
   }, [activeTab]);
 
   const showNotice = (msg: string) => {
@@ -148,22 +167,24 @@ export function App({ fsOverride, previewOverride }: AppProps) {
 
   const openPhotoInViewer = (photo: PhotoItem, originRect?: HeroOriginRect) => {
     setViewerOriginRect(originRect ?? null);
-    const idx = store.visiblePhotos.findIndex((p) => p.id === photo.id);
-    if (idx >= 0) {
-      setViewerIndex(idx);
-    } else {
-      store.setFilter({});
-      const allIdx = store.snapshot.photos.findIndex((p) => p.id === photo.id);
-      if (allIdx >= 0) setViewerIndex(allIdx);
+    const inVisible = store.visiblePhotos.some((p) => p.id === photo.id);
+    if (!inVisible) {
+      store.setFilter((prev) => ({ sortBy: prev.sortBy }));
     }
+    setViewerPhotoId(photo.id);
   };
+
+  const activeViewerIndex = useMemo(
+    () => (viewerPhotoId ? store.visiblePhotos.findIndex((p) => p.id === viewerPhotoId) : -1),
+    [viewerPhotoId, store.visiblePhotos]
+  );
 
   return (
     <>
       <AmbientBackdrop palette={ambientPalette} />
 
       {/* Top & Bottom Progressive Edge Blur Masks while Browsing Gallery */}
-      {viewerIndex === null && !slideshowOpen && (
+      {activeViewerIndex < 0 && !slideshowOpen && (
         <>
           <div aria-hidden className="edge-blur-top" />
           <div aria-hidden className="edge-blur-bottom" />
@@ -326,17 +347,20 @@ export function App({ fsOverride, previewOverride }: AppProps) {
       />
 
       {/* Full-Screen 120Hz Immersive Viewer */}
-      {viewerIndex !== null && store.visiblePhotos[viewerIndex] && (
+      {activeViewerIndex >= 0 && store.visiblePhotos[activeViewerIndex] && (
         <ImmersiveViewer
           photos={store.visiblePhotos}
-          currentIndex={viewerIndex}
+          currentIndex={activeViewerIndex}
           thumbUrls={store.thumbUrls}
           albums={store.snapshot.albums}
           activeWatermark={store.activeWatermark}
           originRect={viewerOriginRect}
-          onChangeIndex={setViewerIndex}
+          onChangeIndex={(nextIdx) => {
+            const nextPhoto = store.visiblePhotos[nextIdx];
+            if (nextPhoto) setViewerPhotoId(nextPhoto.id);
+          }}
           onClose={() => {
-            setViewerIndex(null);
+            setViewerPhotoId(null);
             setViewerOriginRect(null);
           }}
           onLoadOriginalUrl={store.loadOriginalUrl}
@@ -346,7 +370,7 @@ export function App({ fsOverride, previewOverride }: AppProps) {
           onDeletePhoto={store.removePhoto}
           onOpenWatermarkForPhoto={(photo) => setWatermarkTarget({ open: true, photo })}
           onOpenPhotoOnMap={(photo, pickMode) => {
-            setViewerIndex(null);
+            setViewerPhotoId(null);
             setMapFocusPhoto(photo);
             setMapPickingPhoto(pickMode ? photo : null);
             setActiveTab('map');

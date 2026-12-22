@@ -9,6 +9,7 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.graphics.Bitmap;
+import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.MediaStore;
@@ -47,6 +48,7 @@ import java.util.concurrent.Executors;
             strings = {
                 "android.permission.READ_MEDIA_IMAGES",
                 "android.permission.READ_MEDIA_VIDEO",
+                "android.permission.READ_MEDIA_VISUAL_USER_SELECTED",
                 "android.permission.ACCESS_MEDIA_LOCATION"
             }
         ),
@@ -66,6 +68,7 @@ import java.util.concurrent.Executors;
             strings = {
                 "android.permission.READ_MEDIA_IMAGES",
                 "android.permission.READ_MEDIA_VIDEO",
+                "android.permission.READ_MEDIA_VISUAL_USER_SELECTED",
                 "android.permission.ACCESS_MEDIA_LOCATION",
                 Manifest.permission.CAMERA
             }
@@ -163,6 +166,7 @@ public class LuminaMediaPlugin extends Plugin {
             act.runOnUiThread(() -> {
                 Window window = act.getWindow();
                 if (window != null) {
+                    window.getDecorView().setBackgroundColor(Color.parseColor(isLight ? "#EEF1F7" : "#06070B"));
                     WindowInsetsControllerCompat controller =
                         WindowCompat.getInsetsController(window, window.getDecorView());
                     if (controller != null) {
@@ -179,8 +183,8 @@ public class LuminaMediaPlugin extends Plugin {
 
     @PluginMethod
     public void listDevicePhotos(PluginCall call) {
-        int limit = call.getInt("limit", 72);
-        int offset = call.getInt("offset", 0);
+        int limit = Math.max(1, Math.min(200, call.getInt("limit", 72)));
+        int offset = Math.max(0, call.getInt("offset", 0));
         String bucketFilter = call.getString("bucketName", "");
 
         ioPool.execute(() -> {
@@ -321,13 +325,19 @@ public class LuminaMediaPlugin extends Plugin {
         String safeExt = ext.replaceAll("[^a-zA-Z0-9]", "");
         if (safeExt.isEmpty()) safeExt = "jpg";
         String safeId = photoId.replaceAll("[^a-zA-Z0-9_-]", "");
+        if (safeId.isEmpty()) safeId = "photo_" + System.currentTimeMillis();
         final String relPath = "originals/" + safeId + "." + safeExt;
 
         ioPool.execute(() -> {
+            File destFile = null;
             try {
                 Context ctx = getContext();
                 ContentResolver resolver = ctx.getContentResolver();
                 Uri sourceUri = Uri.parse(uriStr);
+                if (!"content".equals(sourceUri.getScheme())) {
+                    call.reject("Invalid URI scheme: only content:// URIs are permitted");
+                    return;
+                }
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     boolean hasLoc =
                         ContextCompat.checkSelfPermission(ctx, "android.permission.ACCESS_MEDIA_LOCATION") ==
@@ -341,7 +351,7 @@ public class LuminaMediaPlugin extends Plugin {
                     }
                 }
 
-                File destFile = new File(ctx.getFilesDir(), relPath);
+                destFile = new File(ctx.getFilesDir(), relPath);
                 File parent = destFile.getParentFile();
                 if (parent != null && !parent.exists()) {
                     parent.mkdirs();
@@ -353,6 +363,7 @@ public class LuminaMediaPlugin extends Plugin {
                     FileOutputStream out = new FileOutputStream(destFile)
                 ) {
                     if (in == null) {
+                        destFile.delete();
                         call.reject("Unable to open InputStream for URI");
                         return;
                     }
@@ -370,6 +381,9 @@ public class LuminaMediaPlugin extends Plugin {
                 res.put("byteSize", totalWritten);
                 call.resolve(res);
             } catch (Exception ex) {
+                if (destFile != null && destFile.exists()) {
+                    destFile.delete();
+                }
                 call.reject("copyUriToPrivateOriginal failed: " + ex.getMessage());
             }
         });
@@ -402,6 +416,7 @@ public class LuminaMediaPlugin extends Plugin {
             Context ctx = getContext();
             String rawId = call.getString("photoId", "photo_" + System.currentTimeMillis());
             String safeId = rawId.replaceAll("[^a-zA-Z0-9_-]", "");
+            if (safeId.isEmpty()) safeId = "photo_" + System.currentTimeMillis();
             String relPath = "originals/" + safeId + ".jpg";
             File outFile = new File(ctx.getFilesDir(), relPath);
             File parent = outFile.getParentFile();
@@ -434,9 +449,15 @@ public class LuminaMediaPlugin extends Plugin {
         if (call == null) return;
         String relPath = call.getString("_targetRelPath", "");
         String photoId = call.getString("_targetPhotoId", "");
+        if (relPath == null || relPath.isEmpty() || photoId == null || photoId.isEmpty()) {
+            JSObject res = new JSObject();
+            res.put("cancelled", true);
+            call.resolve(res);
+            return;
+        }
         File outFile = new File(getContext().getFilesDir(), relPath);
 
-        if (result.getResultCode() == Activity.RESULT_OK && outFile.exists() && outFile.length() > 0) {
+        if (result.getResultCode() == Activity.RESULT_OK && outFile.isFile() && outFile.length() > 0) {
             JSObject res = new JSObject();
             res.put("cancelled", false);
             res.put("photoId", photoId);

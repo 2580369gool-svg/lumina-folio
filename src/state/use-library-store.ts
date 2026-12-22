@@ -224,10 +224,19 @@ export function useLibraryStore(
   }, [repo, hydrateThumbUrls]);
 
   const clearSamples = useCallback(async () => {
+    const sampleIds = snapshot.photos.filter((p) => p.isSample).map((p) => p.id);
     await repo.clearSamplePhotos();
     const nextSnap = await repo.loadSnapshot(true);
     setSnapshot(nextSnap);
-  }, [repo]);
+    setThumbUrls((prev) => {
+      const next = { ...prev };
+      for (const id of sampleIds) {
+        if (next[id]?.startsWith('blob:')) URL.revokeObjectURL(next[id]);
+        delete next[id];
+      }
+      return next;
+    });
+  }, [repo, snapshot.photos]);
 
   const updateNote = useCallback(
     async (photoId: string, patch: Partial<BackSideNote>) => {
@@ -263,6 +272,12 @@ export function useLibraryStore(
     async (photoId: string) => {
       await repo.deletePhoto(photoId);
       setSnapshot(await repo.loadSnapshot(true));
+      setThumbUrls((prev) => {
+        const next = { ...prev };
+        if (next[photoId]?.startsWith('blob:')) URL.revokeObjectURL(next[photoId]);
+        delete next[photoId];
+        return next;
+      });
     },
     [repo]
   );
@@ -307,9 +322,7 @@ export function useLibraryStore(
 
   const loadOriginalUrl = useCallback(
     async (photo: PhotoItem): Promise<string> => {
-      const url = await fs.readObjectUrl(photo.originalPath, photo.mimeType);
-      if (url.startsWith('blob:')) createdBlobUrls.current.push(url);
-      return url;
+      return fs.readObjectUrl(photo.originalPath, photo.mimeType);
     },
     [fs]
   );
@@ -317,9 +330,7 @@ export function useLibraryStore(
   const loadLiveVideoUrl = useCallback(
     async (photo: PhotoItem): Promise<string> => {
       if (!photo.liveVideoPath) return '';
-      const url = await fs.readObjectUrl(photo.liveVideoPath, photo.liveMimeType || 'video/mp4');
-      if (url.startsWith('blob:')) createdBlobUrls.current.push(url);
-      return url;
+      return fs.readObjectUrl(photo.liveVideoPath, photo.liveMimeType || 'video/mp4');
     },
     [fs]
   );
