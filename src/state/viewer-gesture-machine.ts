@@ -3,8 +3,16 @@ import type { ViewerMode } from '../types/library';
 export const EDGE_GUARD_PX = 32;
 export const ZOOM_LOCK_THRESHOLD = 1.05;
 export const MAX_ZOOM_SCALE = 5;
-export const FLIP_SNAP_DEG = 90;
+export const FLIP_SNAP_DEG = 55;
+export const FLIP_FLICK_VELOCITY = 0.38;
 export const SWIPE_PHOTO_THRESHOLD_PX = 56;
+
+export interface HeroOriginRect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
 
 export interface ViewerGestureState {
   mode: ViewerMode;
@@ -24,12 +32,12 @@ export type ViewerGestureEvent =
   | { type: 'TOGGLE_3D_MODE' }
   | { type: 'EXIT_3D_MODE' }
   | { type: 'QUICK_FLIP_180' }
-  | { type: 'SWIPE_END'; startX: number; deltaX: number; viewportWidth: number }
+  | { type: 'SWIPE_END'; startX: number; deltaX: number; viewportWidth: number; velocityX?: number }
   | { type: 'DRAG_3D_MOVE'; startX: number; deltaX: number; deltaY: number; viewportWidth: number }
-  | { type: 'DRAG_3D_END' }
+  | { type: 'DRAG_3D_END'; velocityX?: number }
   | { type: 'PINCH_ZOOM'; scale: number; panX?: number; panY?: number }
   | { type: 'PAN_ZOOM'; deltaX: number; deltaY: number }
-  | { type: 'DOUBLE_TAP_RESET' }
+  | { type: 'DOUBLE_TAP_RESET'; focalOffsetX?: number; focalOffsetY?: number }
   | { type: 'PHOTO_CHANGED' };
 
 export function isInColorOsEdgeGuard(clientX: number, viewportWidth: number): boolean {
@@ -53,6 +61,51 @@ export function createInitialViewerState(): ViewerGestureState {
 export function isShowingBackFace(rotationY: number): boolean {
   const normalized = ((Math.round(rotationY / 180) % 2) + 2) % 2;
   return normalized === 1;
+}
+
+export interface FocalZoomParams {
+  prevScale: number;
+  nextScale: number;
+  prevPanX: number;
+  prevPanY: number;
+  focalOffsetX: number;
+  focalOffsetY: number;
+  deltaMidX: number;
+  deltaMidY: number;
+  stageW: number;
+  stageH: number;
+}
+
+/**
+ * Pure focal-point pinch-zoom calculator.
+ * Keeps the image pixel directly under the 2-finger midpoint anchored under the fingers
+ * while clamping pan offsets within elastic stage bounds and guarding zero/NaN divisions.
+ */
+export function computeFocalZoomPan(params: FocalZoomParams): {
+  scale: number;
+  panX: number;
+  panY: number;
+} {
+  const safePrev = Number.isFinite(params.prevScale) && params.prevScale > 0.05 ? params.prevScale : 1;
+  const clampedScale = Math.max(1, Math.min(MAX_ZOOM_SCALE, Number.isFinite(params.nextScale) ? params.nextScale : 1));
+  if (clampedScale <= 1.001) {
+    return { scale: 1, panX: 0, panY: 0 };
+  }
+
+  const ratio = clampedScale / safePrev;
+  const rawPanX =
+    params.focalOffsetX - (params.focalOffsetX - (params.prevPanX || 0)) * ratio + (params.deltaMidX || 0);
+  const rawPanY =
+    params.focalOffsetY - (params.focalOffsetY - (params.prevPanY || 0)) * ratio + (params.deltaMidY || 0);
+
+  const maxX = Math.max(40, ((params.stageW || 360) * (clampedScale - 1)) * 0.56);
+  const maxY = Math.max(40, ((params.stageH || 520) * (clampedScale - 1)) * 0.56);
+
+  return {
+    scale: clampedScale,
+    panX: Math.max(-maxX, Math.min(maxX, Number.isFinite(rawPanX) ? rawPanX : 0)),
+    panY: Math.max(-maxY, Math.min(maxY, Number.isFinite(rawPanY) ? rawPanY : 0)),
+  };
 }
 
 export function transitionViewerGesture(
@@ -137,33 +190,39 @@ export function transitionViewerGesture(
     }
 
     case 'SWIPE_END': {
-      if (state.mode !== 'Browse1X') {
+      if (state.mode !== 'Browse1X' || isShowingBackFace(state.rotationY)) {
         return { state };
       }
       if (isInColorOsEdgeGuard(event.startX, event.viewportWidth)) {
         return { state };
       }
-      if (Math.abs(event.deltaX) < SWIPE_PHOTO_THRESHOLD_PX) {
+      const vx = event.velocityX ?? 0;
+      const passedDist = Math.abs(event.deltaX) >= SWIPE_PHOTO_THRESHOLD_PX;
+      const passedFlick = Math.abs(vx) >= 0.36 && Math.abs(event.deltaX) >= 20;
+      if (!passedDist && !passedFlick) {
         return { state };
       }
+      const dir = Math.abs(event.deltaX) >= 12 ? event.deltaX : vx;
       return {
         state,
-        sideEffect: event.deltaX < 0 ? 'NEXT_PHOTO' : 'PREV_PHOTO',
+        sideEffect: dir < 0 ? 'NEXT_PHOTO' : 'PREV_PHOTO',
       };
     }
 
     case 'DRAG_3D_MOVE': {
-      if (state.mode !== 'Flip3D') {
+      const can3d = state.mode === 'Flip3D' || isShowingBackFace(state.baseRotationY);
+      if (!can3d) {
         return { state };
       }
       if (isInColorOsEdgeGuard(event.startX, event.viewportWidth)) {
         return { state };
       }
-      const rotY = state.baseRotationY + event.deltaX * 0.78;
+      const rotY = state.baseRotationY + event.deltaX * 0.86;
       const rotX = Math.max(-15, Math.min(15, -event.deltaY * 0.12));
       return {
         state: {
           ...state,
+          mode: 'Flip3D',
           rotationY: rotY,
           rotationX: rotX,
         },
@@ -171,12 +230,24 @@ export function transitionViewerGesture(
     }
 
     case 'DRAG_3D_END': {
-      if (state.mode !== 'Flip3D') {
+      const can3d = state.mode === 'Flip3D' || isShowingBackFace(state.baseRotationY);
+      if (!can3d) {
         return { state };
       }
+      const deltaDeg = state.rotationY - state.baseRotationY;
+      const vx = event.velocityX ?? 0;
+      let snappedY: number;
+
+      if (Math.abs(deltaDeg) >= FLIP_SNAP_DEG) {
+        snappedY = state.baseRotationY + Math.sign(deltaDeg) * 180;
+      } else if (Math.abs(vx) >= FLIP_FLICK_VELOCITY && Math.abs(deltaDeg) >= 16) {
+        snappedY = state.baseRotationY + Math.sign(vx) * 180;
+      } else {
+        snappedY = Math.round(state.rotationY / 180) * 180;
+      }
+
       const prevFace = Math.round(state.baseRotationY / 180);
-      const snappedFace = Math.round(state.rotationY / 180);
-      const snappedY = snappedFace * 180;
+      const snappedFace = Math.round(snappedY / 180);
       const changedFace = snappedFace !== prevFace;
       return {
         state: {
@@ -190,7 +261,6 @@ export function transitionViewerGesture(
     }
 
     case 'PINCH_ZOOM': {
-      // Cannot pinch-zoom raw photo while viewing backside note
       if (isShowingBackFace(state.rotationY)) {
         return { state };
       }
@@ -224,7 +294,7 @@ export function transitionViewerGesture(
       if (state.mode !== 'ZoomRaw') {
         return { state };
       }
-      const maxOffset = (state.zoomScale - 1) * 240;
+      const maxOffset = (state.zoomScale - 1) * 260;
       return {
         state: {
           ...state,
@@ -249,11 +319,16 @@ export function transitionViewerGesture(
       if (isShowingBackFace(state.rotationY)) {
         return { state };
       }
+      const targetScale = 2.5;
+      const fx = event.focalOffsetX ?? 0;
+      const fy = event.focalOffsetY ?? 0;
       return {
         state: {
           ...state,
           mode: 'ZoomRaw',
-          zoomScale: 2.5,
+          zoomScale: targetScale,
+          panX: -fx * 0.9,
+          panY: -fy * 0.9,
           rotationY: 0,
           rotationX: 0,
           baseRotationY: 0,

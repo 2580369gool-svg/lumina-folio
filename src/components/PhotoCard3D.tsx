@@ -1,4 +1,5 @@
 import { Edit3 } from 'lucide-react';
+import type { RefObject } from 'react';
 import { getPhotoFocalLabel, sanitizeImportedTitle } from '../storage/library-repo';
 import type { BackFontFamily, PhotoItem, WatermarkPreset } from '../types/library';
 import { WatermarkBar, watermarkBarHeight, WatermarkFloating } from './WatermarkOverlay';
@@ -12,6 +13,12 @@ interface PhotoCard3DProps {
   maxWidthPx?: number;
   maxHeightPx?: number;
   watermarkPreset?: WatermarkPreset;
+  slabRef?: RefObject<HTMLDivElement | null>;
+  glareRef?: RefObject<HTMLDivElement | null>;
+  liveVideoUrl?: string | null;
+  playingLive?: boolean;
+  liveMuted?: boolean;
+  onLiveEnded?: () => void;
   onEditBackNote?: () => void;
 }
 
@@ -44,6 +51,12 @@ export function PhotoCard3D({
   maxWidthPx = 336,
   maxHeightPx = 440,
   watermarkPreset,
+  slabRef,
+  glareRef,
+  liveVideoUrl,
+  playingLive = false,
+  liveMuted = false,
+  onLiveEnded,
   onEditBackNote,
 }: PhotoCard3DProps) {
   const framingPad =
@@ -82,17 +95,19 @@ export function PhotoCard3D({
   const dateStr = formatCaptureDate(photo.capturedAt ?? photo.importedAt);
 
   return (
-    <div className="stage-3d-perspective">
+    <div className="stage-3d-perspective" style={{ touchAction: 'none' }}>
       <div
+        ref={slabRef}
         className={`photo-slab-3d ${isDragging ? 'is-dragging' : ''}`}
         style={{
           width: cardW,
           height: cardH,
+          touchAction: 'none',
           transform: `rotateY(${rotationY}deg) rotateX(${rotationX}deg)`,
         }}
       >
         {/* ==================== FRONT 3D PLANE (z = +1px, clean artifact-free edges) ==================== */}
-        <div className="slab-plane-front">
+        <div className="slab-plane-front" style={{ touchAction: 'none' }}>
           <div
             className={`frame-${photo.framingMode}`}
             style={{
@@ -100,6 +115,7 @@ export function PhotoCard3D({
               height: '100%',
               position: 'relative',
               overflow: 'hidden',
+              touchAction: 'none',
             }}
           >
             <div
@@ -117,7 +133,32 @@ export function PhotoCard3D({
                     src={displayUrl}
                     alt={cleanTitle || photo.collectionNumber}
                     draggable={false}
-                    style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }}
+                    style={{
+                      width: '100%',
+                      height: '100%',
+                      objectFit: 'contain',
+                      display: 'block',
+                      pointerEvents: 'none',
+                    }}
+                  />
+                )}
+                {playingLive && liveVideoUrl && (
+                  <video
+                    src={liveVideoUrl}
+                    autoPlay
+                    playsInline
+                    muted={liveMuted}
+                    onEnded={onLiveEnded}
+                    style={{
+                      position: 'absolute',
+                      inset: 0,
+                      width: '100%',
+                      height: '100%',
+                      objectFit: 'contain',
+                      background: '#000',
+                      pointerEvents: 'none',
+                      animation: 'fadeIn 0.22s ease both',
+                    }}
                   />
                 )}
                 {showWm && watermarkPreset && (
@@ -129,6 +170,7 @@ export function PhotoCard3D({
                   />
                 )}
                 <div
+                  ref={glareRef}
                   aria-hidden
                   data-testid="slab-glare"
                   style={{
@@ -165,17 +207,18 @@ export function PhotoCard3D({
           </div>
         </div>
 
-        {/* ==================== BACK 3D PLANE (rotateY(180deg) translateZ(2px)) ==================== */}
-        <div className="slab-plane-back">
+        {/* ==================== BACK 3D PLANE (rotateY(180deg) translateZ(1px), FULL-SURFACE DRAGGABLE) ==================== */}
+        <div className="slab-plane-back" style={{ touchAction: 'none' }}>
           <div
             className="back-paper"
             style={{
               borderRadius: framingPad.radius,
+              touchAction: 'none',
               ['--back-tint' as string]: `${photo.palette[0]}36`,
             }}
           >
             {note.showPostmark && (
-              <div className="back-postmark">
+              <div className="back-postmark" style={{ pointerEvents: 'none' }}>
                 <div style={{ minWidth: 0 }}>
                   <div style={{ fontSize: '0.72rem', fontWeight: 600, color: 'rgba(255,255,255,0.92)' }}>
                     {[dateStr, note.locationText].filter(Boolean).join(' · ') || '私人暗房珍藏'}
@@ -183,7 +226,7 @@ export function PhotoCard3D({
                   <div
                     style={{
                       fontSize: '0.6rem',
-                      color: 'var(--text-muted)',
+                      color: 'rgba(248,250,252,0.52)',
                       marginTop: 2,
                       fontFamily: "'JetBrains Mono', monospace",
                     }}
@@ -213,6 +256,8 @@ export function PhotoCard3D({
                 fontSize: FONT_SIZE_MAP[note.fontSize],
                 fontWeight: note.bold ? 700 : undefined,
                 fontStyle: note.italic ? 'italic' : 'normal',
+                overflow: 'hidden',
+                pointerEvents: 'none',
               }}
             >
               {cleanTitle && <div className="back-title">{cleanTitle}</div>}
@@ -224,14 +269,14 @@ export function PhotoCard3D({
             </div>
 
             <div className="back-foot">
-              <span>
+              <span style={{ pointerEvents: 'none' }}>
                 {photo.width}×{photo.height} · {(photo.byteSize / (1024 * 1024)).toFixed(1)}MB
               </span>
               {onEditBackNote && (
                 <button
                   type="button"
                   className="lg-pill lg-pill-gold"
-                  style={{ padding: '4px 10px', fontSize: '0.68rem' }}
+                  style={{ padding: '4px 10px', fontSize: '0.68rem', touchAction: 'manipulation' }}
                   onPointerDown={(e) => e.stopPropagation()}
                   onClick={(e) => {
                     e.stopPropagation();
