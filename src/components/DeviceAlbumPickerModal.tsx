@@ -1,0 +1,314 @@
+import { Check, FolderOpen, ImagePlus, ShieldAlert, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { triggerLightHaptic } from '../media/haptics';
+import {
+  luminaMediaBridge,
+  type DeviceMediaEntry,
+  type LuminaPermissionsStatus,
+} from '../native/lumina-media';
+import { useBackHandler } from '../state/back-stack';
+import { useScrollLock } from '../state/scroll-lock';
+
+interface DeviceAlbumPickerModalProps {
+  open: boolean;
+  onClose: () => void;
+  onImportEntries: (entries: DeviceMediaEntry[]) => Promise<void>;
+  onFallbackSystemPicker: () => void;
+}
+
+export function DeviceAlbumPickerModal({
+  open,
+  onClose,
+  onImportEntries,
+  onFallbackSystemPicker,
+}: DeviceAlbumPickerModalProps) {
+  const [perm, setPerm] = useState<LuminaPermissionsStatus | null>(null);
+  const [buckets, setBuckets] = useState<string[]>([]);
+  const [activeBucket, setActiveBucket] = useState<string>('');
+  const [items, setItems] = useState<DeviceMediaEntry[]>([]);
+  const [selectedMap, setSelectedMap] = useState<Map<string, DeviceMediaEntry>>(new Map());
+  const [loading, setLoading] = useState(false);
+
+  useBackHandler(open, onClose);
+  useScrollLock(open);
+
+  const loadPhotos = async (bucket = '') => {
+    setLoading(true);
+    try {
+      const status = await luminaMediaBridge.getPermissionsStatus();
+      setPerm(status);
+      if (status.photos === 'denied') {
+        const req = await luminaMediaBridge.requestAppPermissions('photos');
+        setPerm(req);
+        if (req.photos === 'denied') {
+          setItems([]);
+          return;
+        }
+      }
+      const res = await luminaMediaBridge.listDevicePhotos({
+        limit: 90,
+        offset: 0,
+        bucketName: bucket,
+      });
+      setItems(res.items);
+      if (res.buckets.length > 0) setBuckets(res.buckets);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (open) {
+      setSelectedMap(new Map());
+      setActiveBucket('');
+      void loadPhotos('');
+    }
+  }, [open]);
+
+  if (!open) return null;
+
+  const toggleSelect = (entry: DeviceMediaEntry) => {
+    void triggerLightHaptic();
+    setSelectedMap((prev) => {
+      const next = new Map(prev);
+      if (next.has(entry.id)) next.delete(entry.id);
+      else next.set(entry.id, entry);
+      return next;
+    });
+  };
+
+  const handleConfirmImport = async () => {
+    const chosen = Array.from(selectedMap.values());
+    if (chosen.length === 0) return;
+    onClose();
+    await onImportEntries(chosen);
+  };
+
+  return (
+    <div className="modal-overlay" onClick={onClose}>
+      <div
+        className="modal-card lg-sheet anim-modal"
+        style={{ height: '84dvh', padding: 14 }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="sheet-title" style={{ flexShrink: 0 }}>
+          <div className="row">
+            <FolderOpen size={17} color="var(--accent-gold)" />
+            <span>全相册无损原图直选（保 GPS 与实况流）</span>
+          </div>
+          <button type="button" aria-label="关闭" className="lg-pill icon-btn" onClick={onClose}>
+            <X size={16} />
+          </button>
+        </div>
+
+        {perm?.photos === 'limited' && (
+          <div
+            className="row-between lg-surface"
+            style={{ padding: '7px 10px', borderRadius: 12, marginBottom: 8, fontSize: '0.72rem', flexShrink: 0 }}
+          >
+            <span style={{ color: 'var(--text-secondary)' }}>当前为“部分照片”权限，可开启访问全部相册</span>
+            <button
+              type="button"
+              className="lg-pill lg-pill-gold"
+              style={{ padding: '3px 9px', fontSize: '0.69rem' }}
+              onClick={() => void luminaMediaBridge.openSystemPermissionSettings()}
+            >
+              开启全部权限
+            </button>
+          </div>
+        )}
+
+        {/* Bucket Filter Pills */}
+        {buckets.length > 0 && (
+          <div className="chip-row hide-scrollbar" style={{ marginBottom: 8, flexShrink: 0 }}>
+            <button
+              type="button"
+              className={`lg-pill ${activeBucket === '' ? 'active' : ''}`}
+              onClick={() => {
+                setActiveBucket('');
+                void loadPhotos('');
+              }}
+            >
+              全部照片
+            </button>
+            {buckets.map((b) => (
+              <button
+                key={b}
+                type="button"
+                className={`lg-pill ${activeBucket === b ? 'active' : ''}`}
+                onClick={() => {
+                  setActiveBucket(b);
+                  void loadPhotos(b);
+                }}
+              >
+                {b}
+              </button>
+            ))}
+          </div>
+        )}
+
+        <div className="modal-scroll-body hide-scrollbar">
+          {perm?.photos === 'denied' ? (
+            <div className="empty-state lg-surface">
+              <ShieldAlert size={34} color="var(--accent-gold)" />
+              <h2>需要相册读取权限</h2>
+              <p>授权“允许访问所有照片”与“位置信息”后，可直接从手机所有相册无损读取 100% 原图字节、GPS 足迹与 OPPO 实况视频流。</p>
+              <div className="row" style={{ justifyContent: 'center' }}>
+                <button
+                  type="button"
+                  className="btn-primary"
+                  onClick={() => void luminaMediaBridge.openSystemPermissionSettings()}
+                >
+                  前往系统设置开启全部照片权限
+                </button>
+                <button
+                  type="button"
+                  className="lg-pill"
+                  onClick={() => {
+                    onClose();
+                    onFallbackSystemPicker();
+                  }}
+                >
+                  改用系统选图器
+                </button>
+              </div>
+            </div>
+          ) : loading ? (
+            <div style={{ padding: '44px 0', textAlign: 'center', fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+              正在扫描手机相册原图...
+            </div>
+          ) : items.length === 0 ? (
+            <div className="empty-state lg-surface">
+              <p>当前相册分组下暂无照片，也可使用系统文件选择器挑选。</p>
+              <button
+                type="button"
+                className="lg-pill lg-pill-gold"
+                onClick={() => {
+                  onClose();
+                  onFallbackSystemPicker();
+                }}
+              >
+                调起系统选图器
+              </button>
+            </div>
+          ) : (
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(3, 1fr)',
+                gap: 6,
+              }}
+            >
+              {items.map((entry) => {
+                const isSelected = selectedMap.has(entry.id);
+                return (
+                  <div
+                    key={entry.id}
+                    onClick={() => toggleSelect(entry)}
+                    style={{
+                      position: 'relative',
+                      aspectRatio: '1',
+                      borderRadius: 10,
+                      overflow: 'hidden',
+                      cursor: 'pointer',
+                      border: isSelected
+                        ? '2px solid #fbbf24'
+                        : '0.5px solid rgba(255,255,255,0.16)',
+                      background: 'rgba(0,0,0,0.28)',
+                    }}
+                  >
+                    {entry.thumbnailDataUrl ? (
+                      <img
+                        src={entry.thumbnailDataUrl}
+                        alt={entry.displayName}
+                        draggable={false}
+                        style={{
+                          width: '100%',
+                          height: '100%',
+                          objectFit: 'cover',
+                          pointerEvents: 'none',
+                        }}
+                      />
+                    ) : (
+                      <div
+                        style={{
+                          width: '100%',
+                          height: '100%',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          fontSize: '0.64rem',
+                          padding: 4,
+                          textAlign: 'center',
+                        }}
+                      >
+                        {entry.displayName}
+                      </div>
+                    )}
+                    <span
+                      style={{
+                        position: 'absolute',
+                        top: 5,
+                        right: 5,
+                        width: 20,
+                        height: 20,
+                        borderRadius: '50%',
+                        background: isSelected ? '#f59e0b' : 'rgba(0,0,0,0.52)',
+                        border: '1px solid rgba(255,255,255,0.75)',
+                        color: '#111',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }}
+                    >
+                      {isSelected && <Check size={12} strokeWidth={3} />}
+                    </span>
+                    <span
+                      style={{
+                        position: 'absolute',
+                        left: 4,
+                        bottom: 3,
+                        fontSize: '0.56rem',
+                        padding: '1px 5px',
+                        borderRadius: 99,
+                        background: 'rgba(0,0,0,0.58)',
+                        color: '#f8fafc',
+                        fontFamily: "'JetBrains Mono', monospace",
+                      }}
+                    >
+                      {(entry.byteSize / (1024 * 1024)).toFixed(1)}M
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        <div className="modal-sticky-footer" style={{ justifyContent: 'space-between' }}>
+          <button
+            type="button"
+            className="lg-pill"
+            style={{ fontSize: '0.73rem' }}
+            onClick={() => {
+              onClose();
+              onFallbackSystemPicker();
+            }}
+          >
+            系统文件选择
+          </button>
+
+          <button
+            type="button"
+            className="btn-primary"
+            disabled={selectedMap.size === 0}
+            onClick={() => void handleConfirmImport()}
+          >
+            <ImagePlus size={15} />
+            <span>无损入馆 {selectedMap.size > 0 ? `(${selectedMap.size} 张)` : ''}</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

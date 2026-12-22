@@ -18,6 +18,7 @@ import com.getcapacitor.BridgeActivity;
 public class MainActivity extends BridgeActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        registerPlugin(LuminaMediaPlugin.class);
         super.onCreate(savedInstanceState);
 
         Window window = getWindow();
