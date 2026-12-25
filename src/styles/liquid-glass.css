@@ -203,6 +203,12 @@ select {
   z-index: 22;
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
+  opacity: 1;
+  transition: opacity 0.28s ease;
+}
+.edge-blur-top.is-hidden,
+.edge-blur-bottom.is-hidden {
+  opacity: 0;
 }
 .edge-blur-top {
   top: 0;
@@ -268,10 +274,10 @@ select {
 /* ==================== 4 Single-Photo Framing Modes (No backdrop-filter inside 3D!) ==================== */
 .frame-borderless {
   padding: 0;
-  background: #06070b;
+  background: transparent;
   border-radius: 16px;
-  border: 0.5px solid rgba(255, 255, 255, 0.08);
-  box-shadow: 0 20px 44px rgba(0, 0, 0, 0.65);
+  border: none;
+  box-shadow: none;
 }
 
 .frame-crystal {

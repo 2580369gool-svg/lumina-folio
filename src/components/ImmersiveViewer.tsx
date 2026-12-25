@@ -128,7 +128,6 @@ export function ImmersiveViewer({
   // High-frequency 120Hz Direct-DOM Refs (0 React re-renders during drag/pinch/swipe!)
   const stageRef = useRef<HTMLDivElement | null>(null);
   const heroWrapRef = useRef<HTMLDivElement | null>(null);
-  const heroCloneRef = useRef<HTMLDivElement | null>(null);
   const carouselTrackRef = useRef<HTMLDivElement | null>(null);
   const slabRef = useRef<HTMLDivElement | null>(null);
   const glareRef = useRef<HTMLDivElement | null>(null);
@@ -222,51 +221,49 @@ export function ImmersiveViewer({
     const rect = r ? { left: r.left, top: r.top, width: r.width, height: r.height } : null;
     const canFlyBack = Boolean(shouldCollapseHeroToCard(rect, vw, vh) && rect);
 
+    const slabRect = slabRef.current?.getBoundingClientRect();
+    const startBox =
+      slabRect && slabRect.width > 10 && slabRect.height > 10
+        ? { left: slabRect.left, top: slabRect.top, width: slabRect.width, height: slabRect.height }
+        : computeHeroTargetBox(photo);
+
     setHeroPhase('closing');
     setBackdropVisible(false);
     setChromeOpenReady(false);
 
-    const startBox = computeHeroTargetBox(photo);
-    requestAnimationFrame(() => {
-      const clone = heroCloneRef.current;
-      if (!clone) {
-        onClose();
-        return;
-      }
-      clone.style.transition = 'none';
-      clone.style.left = `${startBox.left}px`;
-      clone.style.top = `${startBox.top}px`;
-      clone.style.width = `${startBox.width}px`;
-      clone.style.height = `${startBox.height}px`;
-      clone.style.borderRadius = '16px';
-      clone.style.opacity = '1';
-      clone.style.transformOrigin = 'center center';
-      clone.style.transform = 'translate3d(0, 0, 0) scale(1, 1)';
-      void clone.getBoundingClientRect();
+    const wrap = heroWrapRef.current;
+    if (!wrap) {
+      onClose();
+      return;
+    }
 
-      requestAnimationFrame(() => {
-        if (!heroCloneRef.current) return;
-        if (canFlyBack && rect) {
-          const startCx = startBox.left + startBox.width / 2;
-          const startCy = startBox.top + startBox.height / 2;
-          const endCx = rect.left + rect.width / 2;
-          const endCy = rect.top + rect.height / 2;
-          const dx = endCx - startCx;
-          const dy = endCy - startCy;
-          const sx = Math.max(0.15, rect.width / Math.max(1, startBox.width));
-          const sy = Math.max(0.15, rect.height / Math.max(1, startBox.height));
-          heroCloneRef.current.style.transition =
-            'transform 0.26s cubic-bezier(0.22, 1, 0.36, 1)';
-          heroCloneRef.current.style.transform = `translate3d(${dx}px, ${dy}px, 0) scale(${sx}, ${sy})`;
-          heroCloneRef.current.style.opacity = '1';
-          closeHeroTimerRef.current = setTimeout(() => onClose(), 265);
-        } else {
-          heroCloneRef.current.style.transition = 'transform 0.2s ease, opacity 0.2s ease';
-          heroCloneRef.current.style.transform = 'translate3d(0, 0, 0) scale(0.88)';
-          heroCloneRef.current.style.opacity = '0';
-          closeHeroTimerRef.current = setTimeout(() => onClose(), 205);
-        }
-      });
+    wrap.style.transition = 'none';
+    wrap.style.transformOrigin = 'center center';
+    wrap.style.transform = 'translate3d(0, 0, 0) scale(1, 1)';
+    wrap.style.opacity = '1';
+    void wrap.getBoundingClientRect();
+
+    requestAnimationFrame(() => {
+      if (!heroWrapRef.current) return;
+      if (canFlyBack && rect) {
+        const startCx = startBox.left + startBox.width / 2;
+        const startCy = startBox.top + startBox.height / 2;
+        const endCx = rect.left + rect.width / 2;
+        const endCy = rect.top + rect.height / 2;
+        const dx = endCx - startCx;
+        const dy = endCy - startCy;
+        const sx = Math.max(0.15, rect.width / Math.max(1, startBox.width));
+        const sy = Math.max(0.15, rect.height / Math.max(1, startBox.height));
+        heroWrapRef.current.style.transition = 'transform 0.26s cubic-bezier(0.22, 1, 0.36, 1)';
+        heroWrapRef.current.style.transform = `translate3d(${dx}px, ${dy}px, 0) scale(${sx}, ${sy})`;
+        heroWrapRef.current.style.opacity = '1';
+        closeHeroTimerRef.current = setTimeout(() => onClose(), 265);
+      } else {
+        heroWrapRef.current.style.transition = 'transform 0.2s ease, opacity 0.2s ease';
+        heroWrapRef.current.style.transform = 'translate3d(0, 0, 0) scale(0.88)';
+        heroWrapRef.current.style.opacity = '0';
+        closeHeroTimerRef.current = setTimeout(() => onClose(), 205);
+      }
     });
   };
 
@@ -286,61 +283,17 @@ export function ImmersiveViewer({
     }
   );
 
-  // Single-Photo Shared-Element Hero Expand from Clicked Thumbnail Card on Initial Mount
-  const didRunHeroOpenRef = useRef(false);
+  // Measure real center-stage box synchronously before first paint so PhotoCard3D never jumps in size
   useLayoutEffect(() => {
-    if (didRunHeroOpenRef.current) return;
-    didRunHeroOpenRef.current = true;
-    const clone = heroCloneRef.current;
-    if (!clone || !originRect || originRect.width <= 8 || originRect.height <= 8) {
-      setHeroPhase('idle');
-      setBackdropVisible(true);
-      setChromeOpenReady(true);
-      return;
-    }
-
-    const targetBox = computeHeroTargetBox(photo);
-    const startCx = originRect.left + originRect.width / 2;
-    const startCy = originRect.top + originRect.height / 2;
-    const targetCx = targetBox.left + targetBox.width / 2;
-    const targetCy = targetBox.top + targetBox.height / 2;
-    const dx = startCx - targetCx;
-    const dy = startCy - targetCy;
-    const sx = Math.max(0.15, originRect.width / Math.max(1, targetBox.width));
-    const sy = Math.max(0.15, originRect.height / Math.max(1, targetBox.height));
-
-    // GPU-only FLIP: keep layout box fixed at final target, animate transform + opacity only (0 layout thrash at 120Hz)
-    clone.style.transition = 'none';
-    clone.style.left = `${targetBox.left}px`;
-    clone.style.top = `${targetBox.top}px`;
-    clone.style.width = `${targetBox.width}px`;
-    clone.style.height = `${targetBox.height}px`;
-    clone.style.borderRadius = '16px';
-    clone.style.transformOrigin = 'center center';
-    clone.style.transform = `translate3d(${dx}px, ${dy}px, 0) scale(${sx}, ${sy})`;
-    clone.style.opacity = '1';
-    void clone.getBoundingClientRect();
-
-    const rafId = requestAnimationFrame(() => {
-      setBackdropVisible(true);
-      if (heroCloneRef.current) {
-        heroCloneRef.current.style.transition =
-          'transform 0.34s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.26s ease';
-        heroCloneRef.current.style.transform = 'translate3d(0, 0, 0) scale(1, 1)';
-      }
-      chromeRevealTimerRef.current = setTimeout(() => setChromeOpenReady(true), 100);
-      openHeroTimerRef.current = setTimeout(() => setHeroPhase('idle'), 350);
-    });
-    return () => cancelAnimationFrame(rafId);
-  }, [originRect]);
-
-  // Measure real center-stage box
-  useEffect(() => {
     const el = stageRef.current;
     if (!el) return;
     const measure = () => {
       if (el.clientWidth > 0 && el.clientHeight > 0) {
-        setStageBox({ w: el.clientWidth, h: el.clientHeight });
+        setStageBox((prev) =>
+          prev.w === el.clientWidth && prev.h === el.clientHeight
+            ? prev
+            : { w: el.clientWidth, h: el.clientHeight }
+        );
       }
     };
     measure();
@@ -352,6 +305,63 @@ export function ImmersiveViewer({
     window.addEventListener('resize', measure);
     return () => window.removeEventListener('resize', measure);
   }, []);
+
+  // Single-Track Zero-Handoff FLIP Expand directly on real PhotoCard3D wrapper (0px handoff jump!)
+  const didRunHeroOpenRef = useRef(false);
+  useLayoutEffect(() => {
+    if (didRunHeroOpenRef.current) return;
+    const el = stageRef.current;
+    // Wait one synchronous layout flush if stage has real dimensions not yet reflected in stageBox
+    if (el && el.clientWidth > 0 && el.clientHeight > 0 && stageBox.w === 0) {
+      return;
+    }
+    didRunHeroOpenRef.current = true;
+    const wrap = heroWrapRef.current;
+    if (!wrap || !originRect || originRect.width <= 8 || originRect.height <= 8) {
+      setHeroPhase('idle');
+      setBackdropVisible(true);
+      setChromeOpenReady(true);
+      return;
+    }
+
+    const slabRect = slabRef.current?.getBoundingClientRect();
+    const targetBox =
+      slabRect && slabRect.width > 10 && slabRect.height > 10
+        ? { left: slabRect.left, top: slabRect.top, width: slabRect.width, height: slabRect.height }
+        : computeHeroTargetBox(photo);
+    const startCx = originRect.left + originRect.width / 2;
+    const startCy = originRect.top + originRect.height / 2;
+    const targetCx = targetBox.left + targetBox.width / 2;
+    const targetCy = targetBox.top + targetBox.height / 2;
+    const dx = startCx - targetCx;
+    const dy = startCy - targetCy;
+    const sx = Math.max(0.15, originRect.width / Math.max(1, targetBox.width));
+    const sy = Math.max(0.15, originRect.height / Math.max(1, targetBox.height));
+
+    wrap.style.transition = 'none';
+    wrap.style.transformOrigin = 'center center';
+    wrap.style.transform = `translate3d(${dx}px, ${dy}px, 0) scale(${sx}, ${sy})`;
+    wrap.style.opacity = '1';
+    void wrap.getBoundingClientRect();
+
+    const rafId = requestAnimationFrame(() => {
+      setBackdropVisible(true);
+      if (heroWrapRef.current) {
+        heroWrapRef.current.style.transition =
+          'transform 0.34s cubic-bezier(0.22, 1, 0.36, 1)';
+        heroWrapRef.current.style.transform = 'translate3d(0, 0, 0) scale(1, 1)';
+      }
+      chromeRevealTimerRef.current = setTimeout(() => setChromeOpenReady(true), 100);
+      openHeroTimerRef.current = setTimeout(() => {
+        if (heroWrapRef.current) {
+          heroWrapRef.current.style.transition = '';
+          heroWrapRef.current.style.transform = '';
+        }
+        setHeroPhase('idle');
+      }, 350);
+    });
+    return () => cancelAnimationFrame(rafId);
+  }, [originRect, stageBox.w, stageBox.h]);
 
   useEffect(() => {
     return () => {
@@ -1086,24 +1096,6 @@ export function ImmersiveViewer({
         <AmbientBackdrop local palette={displayPhoto.palette} intensity={1.08} />
       </div>
 
-      {/* Dedicated Single-Photo Shared-Element Hero Layer (Opening & Closing Only) */}
-      {heroPhase !== 'idle' && (
-        <div
-          ref={heroCloneRef}
-          className="viewer-hero-clone"
-          aria-hidden
-        >
-          {thumbUrl && (
-            <img
-              src={thumbUrl}
-              alt=""
-              draggable={false}
-              style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
-            />
-          )}
-        </div>
-      )}
-
       {/* ==================== NON-OVERLAPPING TOP ZONE ==================== */}
       <div className={`viewer-top-zone ${chromeShown ? '' : 'is-hidden'}`}>
         <div className="viewer-topbar">
@@ -1130,34 +1122,8 @@ export function ImmersiveViewer({
           </button>
         </div>
 
-        {/* Out-of-Flow Top Floating Slot (Live Photo / Missing Notice / Zoom Hint) — Never Shifts Stage Height */}
+        {/* Out-of-Flow Top Floating Slot (Missing Notice / Zoom Hint) — Never Shifts Stage Height */}
         <div className="viewer-top-floating">
-          {displayPhoto.isLivePhoto && gState.mode !== 'ZoomRaw' && !onBack && (
-            <div className="row" style={{ justifyContent: 'center' }}>
-              <button
-                type="button"
-                className={`lg-pill lg-surface ${playingLive ? 'lg-pill-gold' : ''}`}
-                style={{ padding: '4px 11px', fontSize: '0.71rem' }}
-                onClick={() => {
-                  if (playingLive) setPlayingLive(false);
-                  else void startLivePhotoPlayback();
-                }}
-              >
-                <Radio size={12} color="#fbbf24" />
-                <span>{playingLive ? '实况播放中' : '实况'}</span>
-              </button>
-              <button
-                type="button"
-                aria-label={liveMuted ? '开启实况声音' : '实况静音'}
-                className="lg-pill lg-surface"
-                style={{ padding: '4px 8px' }}
-                onClick={() => setLiveMuted((m) => !m)}
-              >
-                {liveMuted ? <VolumeX size={12} /> : <Volume2 size={12} />}
-              </button>
-            </div>
-          )}
-
           {(displayPhoto.originalMissing || originalMissingNow) &&
             getPhotoStorageMode(displayPhoto) === 'uri_ref' &&
             missingDismissedId !== displayPhoto.id && (
@@ -1225,10 +1191,10 @@ export function ImmersiveViewer({
         </div>
       </div>
 
-      {/* ==================== DEDICATED 120HZ STAGE (FLIP HERO + 3-SLIDE TRACK + FOCAL ZOOM) ==================== */}
+      {/* ==================== DEDICATED 120HZ STAGE (SINGLE-TRACK FLIP + 3-SLIDE TRACK + FOCAL ZOOM) ==================== */}
       <div
         ref={stageRef}
-        className="viewer-center-stage"
+        className={`viewer-center-stage ${heroPhase !== 'idle' ? 'is-hero-animating' : ''}`}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
@@ -1249,8 +1215,8 @@ export function ImmersiveViewer({
             alignItems: 'center',
             justifyContent: 'center',
             position: 'relative',
-            opacity: heroPhase === 'idle' ? 1 : 0,
             pointerEvents: heroPhase === 'idle' ? 'auto' : 'none',
+            willChange: heroPhase !== 'idle' ? 'transform' : 'auto',
           }}
         >
           {gState.mode === 'ZoomRaw' ? (
@@ -1309,8 +1275,8 @@ export function ImmersiveViewer({
                 willChange: 'transform',
               }}
             >
-              {/* Adjacent Previous Slide for 1:1 Native-Album Swipe (Matches PhotoCard3D Size & Shadow) */}
-              {prevPhoto && gState.mode === 'Browse1X' && !onBack &&
+              {/* Adjacent Previous Slide for 1:1 Native-Album Swipe (Hidden during Hero Open/Close) */}
+              {heroPhase === 'idle' && prevPhoto && gState.mode === 'Browse1X' && !onBack &&
                 renderAdjacentSlide(prevPhoto, -slideOffsetPx)}
 
               {/* Active Center 3D Dual-Sided Photo Slab */}
@@ -1340,8 +1306,8 @@ export function ImmersiveViewer({
                 }
               />
 
-              {/* Adjacent Next Slide for 1:1 Native-Album Swipe (Matches PhotoCard3D Size & Shadow) */}
-              {nextPhoto && gState.mode === 'Browse1X' && !onBack &&
+              {/* Adjacent Next Slide for 1:1 Native-Album Swipe (Hidden during Hero Open/Close) */}
+              {heroPhase === 'idle' && nextPhoto && gState.mode === 'Browse1X' && !onBack &&
                 renderAdjacentSlide(nextPhoto, slideOffsetPx)}
             </div>
           )}
@@ -1451,6 +1417,33 @@ export function ImmersiveViewer({
                   <span className="plaque-exif-token">RAW ORIGINAL</span>
                 )}
               </div>
+
+              {displayPhoto.isLivePhoto && !onBack && (
+                <div
+                  className="plaque-live-controls"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <button
+                    type="button"
+                    className={`lg-pill plaque-live-btn ${playingLive ? 'lg-pill-gold' : ''}`}
+                    onClick={() => {
+                      if (playingLive) setPlayingLive(false);
+                      else void startLivePhotoPlayback();
+                    }}
+                  >
+                    <Radio size={11} color="#f59e0b" />
+                    <span>{playingLive ? '播放中' : '实况'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={liveMuted ? '开启实况声音' : '实况静音'}
+                    className="lg-pill plaque-live-mute-btn"
+                    onClick={() => setLiveMuted((m) => !m)}
+                  >
+                    {liveMuted ? <VolumeX size={11} /> : <Volume2 size={11} />}
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         )}

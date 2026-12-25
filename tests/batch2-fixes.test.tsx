@@ -173,16 +173,17 @@ describe('Batch 2: ImmersiveViewer layout stability & shadow parity', () => {
       />
     );
 
-    // Live photo controls render inside out-of-flow .viewer-top-floating so switching to static photo never shifts stage height
+    // Live photo controls render inside fixed-height bottom EXIF plaque row-2 (never covering photo or shifting stage height)
     const topFloating = container.querySelector('.viewer-top-floating');
-    expect(topFloating?.textContent).toContain('实况');
+    expect(topFloating?.textContent).not.toContain('实况');
+    const plaqueRow2 = container.querySelector('.plaque-row-2');
+    expect(plaqueRow2?.textContent).toContain('实况');
 
     // Adjacent slide carries the same framing class/shadow as active PhotoCard3D
     const nextSlide = container.querySelector('[data-adjacent-slide="p2"]');
     expect(nextSlide?.querySelector('.frame-borderless')).toBeTruthy();
 
     // Bottom EXIF plaque shows only focal, aperture, shutter, ISO (no resolution/MB)
-    const plaqueRow2 = container.querySelector('.plaque-row-2');
     expect(plaqueRow2?.textContent).toContain('35mm');
     expect(plaqueRow2?.textContent).toContain('f/1.8');
     expect(plaqueRow2?.textContent).toContain('1/120s');

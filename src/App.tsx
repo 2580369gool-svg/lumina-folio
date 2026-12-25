@@ -346,13 +346,15 @@ export function App({ fsOverride, previewOverride }: AppProps) {
     <>
       <AmbientBackdrop palette={ambientPalette} />
 
-      {/* Top & Bottom Progressive Edge Blur Masks while Browsing Gallery */}
-      {activeViewerIndex < 0 && !slideshowOpen && (
-        <>
-          <div aria-hidden className="edge-blur-top" />
-          <div aria-hidden className="edge-blur-bottom" />
-        </>
-      )}
+      {/* Top & Bottom Progressive Edge Blur Masks while Browsing Gallery (Always Mounted for Smooth Opacity Fade) */}
+      <div
+        aria-hidden
+        className={`edge-blur-top ${activeViewerIndex >= 0 || slideshowOpen ? 'is-hidden' : ''}`}
+      />
+      <div
+        aria-hidden
+        className={`edge-blur-bottom ${activeViewerIndex >= 0 || slideshowOpen ? 'is-hidden' : ''}`}
+      />
 
       {/* Hidden 1:1 Original Photo + Live Photo Video Input */}
       <input

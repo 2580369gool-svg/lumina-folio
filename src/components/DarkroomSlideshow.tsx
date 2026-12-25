@@ -172,8 +172,7 @@ export function DarkroomSlideshow({
           aria-hidden
           className="darkroom-photo"
           style={{
-            position: 'absolute',
-            inset: 0,
+            zIndex: 1,
             pointerEvents: 'none',
             opacity: 0,
             transition: 'opacity 0.55s ease',
@@ -183,7 +182,7 @@ export function DarkroomSlideshow({
         </div>
       )}
 
-      <div key={`${current.id}-${idx}-${style}`} className="darkroom-photo" style={{ position: 'relative', zIndex: 2 }}>
+      <div key={`${current.id}-${idx}-${style}`} className="darkroom-photo" style={{ zIndex: 2 }}>
         {url && (
           <img
             src={url}
