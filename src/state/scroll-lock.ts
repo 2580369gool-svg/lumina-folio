@@ -4,12 +4,13 @@ let activeLockCount = 0;
 
 function syncDocumentOverflow(): void {
   if (typeof document === 'undefined') return;
+  // Lock root viewport only; never set overflow:hidden on body or it breaks position:sticky headers!
   if (activeLockCount > 0) {
     document.documentElement.style.overflow = 'hidden';
-    document.body.style.overflow = 'hidden';
+    document.documentElement.style.overscrollBehavior = 'none';
   } else {
     document.documentElement.style.overflow = '';
-    document.body.style.overflow = '';
+    document.documentElement.style.overscrollBehavior = '';
   }
 }
 

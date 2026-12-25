@@ -202,7 +202,7 @@ describe('Batch 3: Palette Extractor & SpectrumWallView', () => {
 
     const onSelectFamily = vi.fn();
     const onSelectPhoto = vi.fn();
-    render(
+    const { container } = render(
       <SpectrumWallView
         photos={[pBlue, pRed, pMono]}
         thumbUrls={{ '1': 'blob:1', '2': 'blob:2', '3': 'blob:3' }}
@@ -214,6 +214,7 @@ describe('Batch 3: Palette Extractor & SpectrumWallView', () => {
     );
 
     expect(screen.getByText('光影色谱')).toBeTruthy();
+    expect(container.querySelector('.spectrum-swatch-strip')).toBeNull();
     fireEvent.click(screen.getByRole('tab', { name: /黑白灰/ }));
     expect(onSelectFamily).toHaveBeenCalledWith('mono');
   });

@@ -106,7 +106,6 @@ export function SpectrumWallView({
         <div className="spectrum-grid">
           {sortedPhotos.map((photo, idx) => {
             const url = thumbUrls[photo.id];
-            const entry = palettes[photo.id] ?? buildFallbackPaletteEntry(photo);
             return (
               <div
                 key={photo.id}
@@ -126,11 +125,6 @@ export function SpectrumWallView({
                     draggable={false}
                   />
                 )}
-                <div className="spectrum-swatch-strip" aria-hidden>
-                  {entry.swatches.map((hex, sIdx) => (
-                    <span key={`${hex}-${sIdx}`} style={{ backgroundColor: hex }} />
-                  ))}
-                </div>
               </div>
             );
           })}

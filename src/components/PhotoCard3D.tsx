@@ -74,7 +74,7 @@ export function PhotoCard3D({
         ? { w: 20, h: 48, radius: 10 }
         : photo.framingMode === 'crystal'
           ? { w: 20, h: 20, radius: 20 }
-          : { w: 0, h: 0, radius: 16 };
+          : { w: 0, h: 0, radius: 14 };
 
   const rawW = photo.width || 4;
   const rawH = photo.height || 3;

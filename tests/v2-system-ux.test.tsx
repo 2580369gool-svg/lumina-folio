@@ -20,9 +20,10 @@ function LockProbe({ open }: { open: boolean }) {
 }
 
 describe('v2 System UX: Reference-Counted Scroll Lock, Haptics Toggle, Selection Guard & Light/Dark Theme', () => {
-  it('keeps html scroll locked across nested modals until outermost modal closes (Review Focus #3)', () => {
+  it('keeps html scroll locked across nested modals until outermost modal closes without breaking sticky body overflow (Review Focus #3)', () => {
     const outer = render(<LockProbe open={true} />);
     expect(document.documentElement.style.overflow).toBe('hidden');
+    expect(document.body.style.overflow).toBe('');
     expect(getScrollLockCount()).toBe(1);
 
     const inner = render(<LockProbe open={true} />);
