@@ -5,13 +5,20 @@
   z-index: 0;
   pointer-events: none;
   background-color: var(--bg-obsidian);
-  transition: background 0.55s ease;
+  overflow: hidden;
 }
 .ambient-root.is-local {
   position: absolute;
+  width: 100%;
+  height: 100%;
+}
+.ambient-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
 }
 
-/* ==================== Gallery Header (Clean 360dp Layout) ==================== */
+/* ==================== Gallery Header (Clean 360dp Layout + Solid Sticky Mask) ==================== */
 .gallery-header {
   position: sticky;
   top: calc(var(--safe-top) + 4px);
@@ -20,9 +27,34 @@
   flex-direction: column;
   gap: 9px;
   margin-bottom: 14px;
+  padding-bottom: 6px;
   transition:
     transform 0.3s var(--spring-smooth),
     opacity 0.24s ease;
+}
+.gallery-header::before {
+  content: '';
+  position: absolute;
+  left: -18px;
+  right: -18px;
+  top: calc(-1 * (var(--safe-top) + 14px));
+  bottom: -14px;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(
+    180deg,
+    rgba(6, 7, 11, 0.95) 0%,
+    rgba(6, 7, 11, 0.88) 76%,
+    rgba(6, 7, 11, 0) 100%
+  );
+}
+:root[data-theme='light'] .gallery-header::before {
+  background: linear-gradient(
+    180deg,
+    rgba(238, 241, 247, 0.96) 0%,
+    rgba(238, 241, 247, 0.88) 76%,
+    rgba(238, 241, 247, 0) 100%
+  );
 }
 .gallery-header.is-chrome-hidden {
   transform: translateY(calc(-100% - var(--safe-top) - 18px));
@@ -40,13 +72,14 @@
 .gallery-eyebrow {
   font-family: 'Cormorant Garamond', Georgia, serif;
   font-style: italic;
-  font-size: 0.68rem;
-  letter-spacing: 0.18em;
+  font-size: 0.62rem;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
-  color: var(--text-muted);
+  color: rgba(248, 250, 252, 0.68);
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+}
+:root[data-theme='light'] .gallery-eyebrow {
+  color: rgba(15, 23, 42, 0.62);
 }
 
 .gallery-title {
@@ -87,7 +120,7 @@
 
 .segmented {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(3, 1fr);
   padding: 3px;
   border-radius: 999px;
   gap: 2px;
@@ -136,6 +169,10 @@
 }
 .chip-row > * {
   flex-shrink: 0;
+}
+.chip-stable.active {
+  font-weight: 500;
+  text-shadow: 0 0 0.45px currentColor;
 }
 .chip-label {
   font-size: 0.68rem;
@@ -335,32 +372,6 @@
   color: #0f172a;
   font-weight: 600;
 }
-.dock-center-group {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  margin: 0 2px;
-}
-.dock-cam-btn {
-  width: 36px;
-  height: 38px;
-  border-radius: 999px;
-  border: 0.6px solid rgba(255, 255, 255, 0.28);
-  background: rgba(255, 255, 255, 0.1);
-  color: var(--text-primary);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  transition: transform 0.18s var(--spring-tactile);
-}
-:root[data-theme='light'] .dock-cam-btn {
-  border-color: rgba(15, 23, 42, 0.18);
-  background: rgba(15, 23, 42, 0.06);
-}
-.dock-cam-btn:active {
-  transform: scale(0.92);
-}
 
 .dock-btn {
   border: none;
@@ -471,8 +482,24 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  background: var(--bg-obsidian);
-  animation: viewerEnter 0.28s ease both;
+  background: transparent;
+}
+
+.viewer-backdrop-fade {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  transition: opacity 0.28s ease;
+}
+
+.viewer-hero-clone {
+  position: fixed;
+  z-index: 4;
+  overflow: hidden;
+  pointer-events: none;
+  box-shadow: 0 20px 44px rgba(0, 0, 0, 0.52);
+  will-change: transform, opacity;
 }
 
 .viewer-top-zone {
@@ -480,7 +507,11 @@
   z-index: 5;
   padding: calc(var(--safe-top) + 6px) 12px 6px;
   flex-shrink: 0;
-  transition: opacity 0.25s ease, transform 0.25s ease;
+  transition: opacity 0.24s ease, transform 0.24s ease;
+}
+.viewer-root.is-closing .viewer-top-zone,
+.viewer-root.is-closing .viewer-bottom-zone {
+  transition: opacity 0.12s ease, transform 0.12s ease;
 }
 .viewer-top-zone.is-hidden {
   opacity: 0;
@@ -541,7 +572,8 @@
   padding: 4px 12px;
   touch-action: none;
   user-select: none;
-  overflow: hidden;
+  overflow-x: clip;
+  overflow-y: visible;
 }
 
 .viewer-bottom-zone {
@@ -630,10 +662,25 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 6px;
+  flex-wrap: wrap;
+  row-gap: 3px;
+  column-gap: 8px;
   font-family: 'JetBrains Mono', monospace;
-  font-size: 0.69rem;
+  font-size: 0.68rem;
   color: var(--accent-gold);
+}
+.plaque-exif-parts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.plaque-exif-token {
+  white-space: nowrap;
+}
+:root[data-theme='light'] .plaque-row-2 {
+  border-top-color: rgba(15, 23, 42, 0.1);
 }
 .plaque-dim {
   color: var(--text-muted);
@@ -672,8 +719,8 @@
 }
 .vc-row-tools {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 5px;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
 }
 .vc-row-tools .lg-pill {
   padding: 5px 4px;
@@ -1017,42 +1064,199 @@
   margin-top: 2px;
 }
 
-/* ==================== Watermark Overlays ==================== */
-.wm-bar {
+/* ==================== Live Photo WebView Native Video Controls Suppression ==================== */
+video::-webkit-media-controls,
+video::-webkit-media-controls-enclosure,
+video::-webkit-media-controls-start-playback-button,
+video::-webkit-media-controls-overlay-play-button {
+  display: none !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+  -webkit-appearance: none;
+}
+
+/* ==================== Import Action Sheet (Album / Camera) ==================== */
+.import-action-sheet {
+  padding-bottom: calc(var(--safe-bottom) + 18px);
+}
+.import-action-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.import-action-card {
+  border-radius: 18px;
+  padding: 16px 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 6px;
+  cursor: pointer;
+  transition: transform 0.18s var(--spring-tactile);
+}
+.import-action-card:active {
+  transform: scale(0.96);
+}
+.import-action-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.1);
+  border: 0.5px solid rgba(255, 255, 255, 0.22);
+  color: var(--text-primary);
+  margin-bottom: 2px;
+}
+:root[data-theme='light'] .import-action-icon {
+  background: rgba(15, 23, 42, 0.06);
+  border-color: rgba(15, 23, 42, 0.14);
+}
+.import-action-card strong {
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.import-action-card small {
+  font-size: 0.67rem;
+  line-height: 1.4;
+  color: var(--text-muted);
+}
+
+/* ==================== Spectrum Wall (光影色谱彩虹墙) ==================== */
+.spectrum-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+.spectrum-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: 2px;
+}
+.spectrum-title {
+  font-family: 'Noto Serif SC', 'Songti SC', serif;
+  font-size: 1.32rem;
+  font-weight: 700;
+  color: var(--title-ink, #fef3c7);
+}
+.spectrum-count {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+.spectrum-sub {
+  font-size: 0.74rem;
+  color: var(--text-secondary);
+}
+.spectrum-chip-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 0.5px solid rgba(255, 255, 255, 0.5);
+  flex-shrink: 0;
+}
+.spectrum-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.spectrum-cell {
+  position: relative;
+  aspect-ratio: 3 / 4;
+  border-radius: 10px;
+  overflow: hidden;
+  cursor: pointer;
+  background: rgba(255, 255, 255, 0.04);
+  border: 0.5px solid rgba(255, 255, 255, 0.14);
+  touch-action: pan-y;
+  transition: transform 0.18s var(--spring-tactile);
+}
+:root[data-theme='light'] .spectrum-cell {
+  background: rgba(15, 23, 42, 0.05);
+  border-color: rgba(15, 23, 42, 0.12);
+}
+.spectrum-cell:active {
+  transform: scale(0.96);
+}
+.spectrum-cell img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  pointer-events: none;
+  -webkit-user-drag: none;
+}
+.spectrum-swatch-strip {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 4px;
+  display: flex;
+  pointer-events: none;
+}
+.spectrum-swatch-strip span {
+  flex: 1;
+  height: 100%;
+}
+
+/* ==================== 3D Backside 5-Color Swatch Strip ==================== */
+.back-palette-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  overflow: hidden;
+  padding: 6px 0 7px;
+  border-top: 0.5px dashed rgba(255, 255, 255, 0.14);
 }
-.wm-bar .wm-dot {
+.back-palette-swatches {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.back-swatch-btn {
+  width: 19px;
+  height: 19px;
   border-radius: 50%;
-  background: #f59e0b;
-  flex-shrink: 0;
+  padding: 2px;
+  border: 0.7px solid rgba(255, 255, 255, 0.48);
+  background: rgba(255, 255, 255, 0.08);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: manipulation;
 }
-.wm-float {
-  position: absolute;
-  pointer-events: none;
-  z-index: 3;
+.back-swatch-btn i {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  display: block;
 }
-.wm-liquid {
+.back-swatch-btn:active {
+  transform: scale(0.9);
+}
+.back-spectrum-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px 8px;
   border-radius: 999px;
-  background: rgba(14, 17, 26, 0.76);
-  border: 0.8px solid rgba(255, 255, 255, 0.42);
-  color: #fff;
-}
-.wm-film {
-  font-family: 'Courier New', 'JetBrains Mono', monospace;
-  font-weight: 700;
-  color: #fb923c;
-  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85);
+  border: 0.6px solid rgba(253, 230, 138, 0.5);
+  background: rgba(255, 255, 255, 0.1);
+  color: #fef3c7;
+  font-size: 0.63rem;
+  font-weight: 500;
+  cursor: pointer;
   white-space: nowrap;
+  touch-action: manipulation;
 }
-.wm-corner {
-  font-family: Georgia, 'Noto Serif SC', serif;
-  color: #f8fafc;
-  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.75);
-  white-space: nowrap;
+.back-spectrum-link:active {
+  transform: scale(0.95);
 }
 
 /* ==================== Blind Box & Darkroom ==================== */
@@ -1292,4 +1496,9 @@
 :root[data-theme='light'] .btn-danger {
   border-color: rgba(220, 38, 38, 0.45) !important;
   color: #b91c1c !important;
+}
+:root[data-theme='light'] .back-paper .lg-pill-gold {
+  background: linear-gradient(135deg, rgba(251, 191, 36, 0.34), rgba(180, 83, 9, 0.28));
+  border-color: rgba(253, 230, 138, 0.68);
+  color: #fef3c7;
 }

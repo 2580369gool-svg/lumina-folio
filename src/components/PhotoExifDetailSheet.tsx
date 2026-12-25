@@ -1,7 +1,8 @@
-import { Camera, Clock, FileImage, MapPin, X } from 'lucide-react';
+import { Camera, Clock, FileImage, Lock, MapPin, X } from 'lucide-react';
+import { useState } from 'react';
 import { useBackHandler } from '../state/back-stack';
 import { useScrollLock } from '../state/scroll-lock';
-import { getEffectivePhotoCoordinates } from '../storage/library-repo';
+import { getEffectivePhotoCoordinates, getPhotoStorageMode } from '../storage/library-repo';
 import type { PhotoItem } from '../types/library';
 
 interface PhotoExifDetailSheetProps {
@@ -9,6 +10,7 @@ interface PhotoExifDetailSheetProps {
   photo: PhotoItem;
   onClose: () => void;
   onLocateOnMap?: (photo: PhotoItem, pickMode: boolean) => void;
+  onLockAsLocalCopy?: (photo: PhotoItem) => Promise<boolean>;
 }
 
 function formatFullTime(ts?: number): string {
@@ -24,7 +26,9 @@ export function PhotoExifDetailSheet({
   photo,
   onClose,
   onLocateOnMap,
+  onLockAsLocalCopy,
 }: PhotoExifDetailSheetProps) {
+  const [locking, setLocking] = useState(false);
   useBackHandler(open, onClose);
   useScrollLock(open);
 
@@ -32,6 +36,7 @@ export function PhotoExifDetailSheet({
 
   const ex = photo.exif;
   const coords = getEffectivePhotoCoordinates(photo);
+  const storageMode = getPhotoStorageMode(photo);
   const mp = ((photo.width * photo.height) / 1_000_000).toFixed(1);
   const mb = (photo.byteSize / (1024 * 1024)).toFixed(2);
 
@@ -92,6 +97,33 @@ export function PhotoExifDetailSheet({
           {renderRow('封装格式 / 色彩空间', [photo.mimeType, ex.colorSpace].filter(Boolean).join(' · '))}
           {renderRow('实况动态影像', photo.isLivePhoto ? '包含实况微视频流 (LIVE)' : '静态无损原图')}
           {renderRow('原文件名', photo.fileName)}
+          {renderRow(
+            '存储模式',
+            storageMode === 'uri_ref'
+              ? photo.originalMissing
+                ? '相册引用（系统原图已失效）'
+                : '相册引用（仅本地缩略图）'
+              : '本地私密副本（原图常驻）'
+          )}
+          {storageMode === 'uri_ref' && !photo.originalMissing && onLockAsLocalCopy && (
+            <div className="row" style={{ justifyContent: 'flex-end', padding: '8px 0 4px' }}>
+              <button
+                type="button"
+                className="lg-pill lg-pill-gold"
+                disabled={locking}
+                onClick={async () => {
+                  setLocking(true);
+                  try {
+                    await onLockAsLocalCopy(photo);
+                  } finally {
+                    setLocking(false);
+                  }
+                }}
+              >
+                <Lock size={12} /> {locking ? '锁存中...' : '私密锁存（保存本地副本）'}
+              </button>
+            </div>
+          )}
         </div>
 
         <span className="field-label" style={{ display: 'flex', alignItems: 'center', gap: 5 }}>

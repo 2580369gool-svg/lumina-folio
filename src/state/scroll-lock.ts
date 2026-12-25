@@ -39,9 +39,15 @@ export function useScrollLock(locked: boolean): void {
 }
 
 function isEditableSelectionTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof Element)) return false;
+  const el =
+    target instanceof Element
+      ? target
+      : typeof Node !== 'undefined' && target instanceof Node
+        ? target.parentElement
+        : null;
+  if (!el) return false;
   return Boolean(
-    target.closest('input, textarea, select, [contenteditable="true"], .selectable-text')
+    el.closest('input, textarea, select, [contenteditable="true"], .selectable-text')
   );
 }
 

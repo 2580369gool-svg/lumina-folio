@@ -74,6 +74,16 @@ export function isShowingBackFace(rotationY: number): boolean {
   return normalized === 1;
 }
 
+/**
+ * Returns the nearest multiple of 360deg (front face) to avoid multi-turn spinback
+ * when exiting 3D mode after several rotations.
+ */
+export function computeNearestFrontRotation(rotationY: number): number {
+  if (!Number.isFinite(rotationY)) return 0;
+  const snapped = Math.round(rotationY / 360) * 360;
+  return snapped === 0 ? 0 : snapped;
+}
+
 export interface FocalZoomParams {
   prevScale: number;
   nextScale: number;
@@ -147,13 +157,14 @@ export function transitionViewerGesture(
         return { state };
       }
       if (state.mode === 'Flip3D') {
+        const nearestFront = computeNearestFrontRotation(state.rotationY);
         return {
           state: {
             ...state,
             mode: 'Browse1X',
-            rotationY: 0,
+            rotationY: nearestFront,
             rotationX: 0,
-            baseRotationY: 0,
+            baseRotationY: nearestFront,
           },
         };
       }
@@ -169,13 +180,14 @@ export function transitionViewerGesture(
     }
 
     case 'EXIT_3D_MODE': {
+      const nearestFront = computeNearestFrontRotation(state.rotationY);
       return {
         state: {
           ...state,
           mode: 'Browse1X',
-          rotationY: 0,
+          rotationY: nearestFront,
           rotationX: 0,
-          baseRotationY: 0,
+          baseRotationY: nearestFront,
         },
       };
     }

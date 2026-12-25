@@ -1,12 +1,13 @@
 import 'fake-indexeddb/auto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { cleanup, render } from '@testing-library/react';
-import { strToU8 } from 'fflate';
+import { cleanup } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { gcj02ToWgs84, wgs84ToGcj02 } from '../src/components/FootprintMapView';
 import { extractMotionPhotoVideo } from '../src/media/motion-photo';
 import { shouldCollapseHeroToCard } from '../src/state/viewer-gesture-machine';
+
+const strToU8 = (s: string) => new TextEncoder().encode(s);
 
 afterEach(() => cleanup());
 

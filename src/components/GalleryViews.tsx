@@ -1,8 +1,6 @@
 import {
   Aperture,
   Camera,
-  ChevronLeft,
-  ChevronRight,
   FolderPlus,
   ImagePlus,
   Radio,
@@ -13,10 +11,9 @@ import {
 import { useMemo, useRef, useState } from 'react';
 import { triggerLightHaptic } from '../media/haptics';
 import { isInColorOsEdgeGuard, type HeroOriginRect } from '../state/viewer-gesture-machine';
-import { getPhotoFocalLabel, sanitizeImportedTitle } from '../storage/library-repo';
-import type { Album, GalleryViewMode, PhotoItem, WatermarkPreset } from '../types/library';
+import { sanitizeImportedTitle } from '../storage/library-repo';
+import type { Album, GalleryViewMode, PhotoItem } from '../types/library';
 import type { TopTab } from './GalleryHeader';
-import { WatermarkFloating } from './WatermarkOverlay';
 
 /**
  * Greedy shortest-column height balancer so 2-column masonry never leaves one column empty.
@@ -52,7 +49,6 @@ interface GalleryViewsProps {
   allPhotos: PhotoItem[];
   thumbUrls: Record<string, string>;
   viewMode: GalleryViewMode;
-  activeWatermark?: WatermarkPreset;
   onSelectPhoto: (photo: PhotoItem, originRect?: HeroOriginRect) => void;
   onTriggerImport: () => void;
   onTriggerCamera?: () => void;
@@ -78,7 +74,6 @@ export function GalleryViews({
   allPhotos,
   thumbUrls,
   viewMode,
-  activeWatermark,
   onSelectPhoto,
   onTriggerImport,
   onTriggerCamera,
@@ -92,6 +87,7 @@ export function GalleryViews({
   const deckSwipeRef = useRef<{ id: number; startX: number; startY: number; moved: boolean } | null>(
     null
   );
+  const deckDidDragRef = useRef(false);
 
   const [leftCol, rightCol] = useMemo(() => distributeMasonryColumns(photos), [photos]);
 
@@ -204,17 +200,16 @@ export function GalleryViews({
 
   const safeDeckIdx = Math.min(deckIndex, Math.max(0, photos.length - 1));
 
-  const renderMasonryCard = (photo: PhotoItem) => {
+  const renderMasonryCard = (photo: PhotoItem, colIdx: number) => {
     const url = thumbUrls[photo.id];
-    const focal = getPhotoFocalLabel(photo);
     const cleanTitle = sanitizeImportedTitle(photo.backNote.title);
+    const eager = colIdx < 8;
 
     return (
       <article
         key={photo.id}
         data-photo-card-id={photo.id}
-        className="masonry-card anim-reveal"
-        style={{ contentVisibility: 'auto' }}
+        className="masonry-card"
         onClick={(e) => {
           void triggerLightHaptic();
           onSelectPhoto(photo, extractRect(e.currentTarget));
@@ -232,16 +227,9 @@ export function GalleryViews({
               src={url}
               alt={cleanTitle || photo.collectionNumber}
               className="card-media"
-              loading="lazy"
+              loading={eager ? 'eager' : 'lazy'}
+              decoding="async"
               draggable={false}
-            />
-          )}
-          {activeWatermark?.enabledInViewer && (
-            <WatermarkFloating
-              preset={activeWatermark}
-              exif={photo.exif}
-              mediaW={170}
-              mediaH={Math.round(170 * ((photo.height || 3) / Math.max(1, photo.width || 4)))}
             />
           )}
         </div>
@@ -258,13 +246,10 @@ export function GalleryViews({
           </span>
         )}
 
-        {cleanTitle ? (
+        {cleanTitle && (
           <div className="card-title-gradient">
             <span className="title">{cleanTitle}</span>
-            <span className="meta">{focal ?? photo.collectionNumber}</span>
           </div>
-        ) : (
-          <span className="card-micro-pill">{focal ?? photo.collectionNumber}</span>
         )}
       </article>
     );
@@ -292,8 +277,8 @@ export function GalleryViews({
       {/* VIEW 1: Balanced 2-Column Original Aspect Ratio Masonry */}
       {viewMode === 'masonry' && (
         <div className="masonry-grid-2col">
-          <div className="masonry-col">{leftCol.map(renderMasonryCard)}</div>
-          <div className="masonry-col">{rightCol.map(renderMasonryCard)}</div>
+          <div className="masonry-col">{leftCol.map((p, i) => renderMasonryCard(p, i))}</div>
+          <div className="masonry-col">{rightCol.map((p, i) => renderMasonryCard(p, i))}</div>
         </div>
       )}
 
@@ -305,6 +290,7 @@ export function GalleryViews({
             onPointerDown={(e) => {
               const vw = window.innerWidth || 360;
               if (isInColorOsEdgeGuard(e.clientX, vw)) return;
+              deckDidDragRef.current = false;
               deckSwipeRef.current = {
                 id: e.pointerId,
                 startX: e.clientX,
@@ -319,6 +305,7 @@ export function GalleryViews({
               const dy = e.clientY - st.startY;
               if (Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(dy)) {
                 st.moved = true;
+                deckDidDragRef.current = true;
                 setDeckDragX(dx * 0.36);
               }
             }}
@@ -382,6 +369,10 @@ export function GalleryViews({
                     transform: `translate(-50%, -50%) translate3d(${tx}px, 0, ${tz}px) rotateY(${ry}deg)`,
                   }}
                   onClick={(e) => {
+                    if (deckDidDragRef.current) {
+                      deckDidDragRef.current = false;
+                      return;
+                    }
                     void triggerLightHaptic();
                     if (offset === 0) {
                       onSelectPhoto(photo, extractRect(e.currentTarget));
@@ -409,30 +400,8 @@ export function GalleryViews({
                   photos[safeDeckIdx].collectionNumber}
               </h3>
               <p>
-                {photos[safeDeckIdx].collectionNumber} ·{' '}
-                {getPhotoFocalLabel(photos[safeDeckIdx]) ?? 'RAW ORIGINAL'} · 左右划动叠化切卡 / 点主图全屏检视
+                {safeDeckIdx + 1} / {photos.length} · 左右滑动切卡 / 点主图全屏检视
               </p>
-              <div className="row" style={{ justifyContent: 'center', marginTop: 10 }}>
-                <button
-                  type="button"
-                  className="lg-pill lg-surface"
-                  disabled={safeDeckIdx === 0}
-                  onClick={() => setDeckIndex((i) => Math.max(0, i - 1))}
-                >
-                  <ChevronLeft size={15} /> 上一幅
-                </button>
-                <span style={{ fontSize: '0.76rem', color: 'var(--text-muted)', padding: '0 8px' }}>
-                  {safeDeckIdx + 1} / {photos.length}
-                </span>
-                <button
-                  type="button"
-                  className="lg-pill lg-surface"
-                  disabled={safeDeckIdx >= photos.length - 1}
-                  onClick={() => setDeckIndex((i) => Math.min(photos.length - 1, i + 1))}
-                >
-                  下一幅 <ChevronRight size={15} />
-                </button>
-              </div>
             </div>
           )}
         </div>
@@ -440,8 +409,8 @@ export function GalleryViews({
 
       {/* VIEW 3: Darkroom Contact Sheet */}
       {viewMode === 'contactSheet' && (
-        <div className="contact-grid anim-reveal">
-          {photos.map((photo) => {
+        <div className="contact-grid">
+          {photos.map((photo, idx) => {
             const url = thumbUrls[photo.id];
             return (
               <div
@@ -453,8 +422,15 @@ export function GalleryViews({
                   onSelectPhoto(photo, extractRect(e.currentTarget));
                 }}
               >
-                {url && <img src={url} alt={photo.collectionNumber} loading="lazy" draggable={false} />}
-                <span className="frame-no">{photo.collectionNumber}</span>
+                {url && (
+                  <img
+                    src={url}
+                    alt={photo.collectionNumber}
+                    loading={idx < 18 ? 'eager' : 'lazy'}
+                    decoding="async"
+                    draggable={false}
+                  />
+                )}
                 {photo.isMasterpiece && (
                   <span className="frame-star">
                     <Star size={10} fill="#fde68a" color="#fde68a" />

@@ -11,8 +11,8 @@ android {
         applicationId "com.luminafolio.gallery"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 5
-        versionName "2.0.0"
+        versionCode 6
+        versionName "2.0.1"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
 
         // Pure 64-bit ARM64 target tailored for OPPO Find X9 Pro (ColorOS 17)

@@ -17,7 +17,9 @@ import {
   type NativeCopiedPhotoInput,
   type PhotoItem,
   type PhotoSortBy,
+  type PhotoStorageMode,
   type RawPhotoInput,
+  type UriRefPhotoInput,
   type WatermarkPreset,
 } from '../types/library';
 import type { FsAdapter } from './platform-fs';
@@ -219,6 +221,8 @@ export class LibraryRepository {
       liveVideoPath,
       liveMimeType,
       isSample: input.isSample,
+      storageMode: 'local_copy',
+      thumbByteSize: preview.thumbBytes.byteLength,
     };
 
     snap.nextCollectionSeq = seq + 1;
@@ -311,6 +315,8 @@ export class LibraryRepository {
       isLivePhoto: Boolean(liveVideoPath),
       liveVideoPath,
       liveMimeType,
+      storageMode: 'local_copy',
+      thumbByteSize: preview.thumbBytes.byteLength,
     };
 
     snap.nextCollectionSeq = seq + 1;
@@ -326,6 +332,134 @@ export class LibraryRepository {
 
     await this.persist(snap);
     return structuredClone(item);
+  }
+
+  /**
+   * Registers a photo in lightweight URI reference mode: only thumbnail & metadata are stored locally,
+   * keeping the original photo inside the system gallery without duplicating megabytes.
+   */
+  async importUriRefPhoto(input: UriRefPhotoInput): Promise<PhotoItem> {
+    const snap = await this.loadSnapshot();
+    const seq = snap.nextCollectionSeq;
+    const collectionNumber = `NO.${String(seq).padStart(3, '0')}`;
+    const now = Date.now();
+    const baseTitle = sanitizeImportedTitle(input.fileName);
+
+    const item: PhotoItem = {
+      id: input.photoId,
+      collectionNumber,
+      fileName: input.fileName,
+      mimeType: input.mimeType || 'image/jpeg',
+      byteSize: Math.max(0, input.byteSize || 0),
+      width: Math.max(1, input.width || 1200),
+      height: Math.max(1, input.height || 900),
+      originalPath: '',
+      thumbPath: input.thumbPath,
+      thumbByteSize: Math.max(0, input.thumbByteSize || 0),
+      storageMode: 'uri_ref',
+      sourceUri: input.sourceUri,
+      liveSourceUri: input.isLivePhoto ? input.liveSourceUri || input.sourceUri : undefined,
+      originalMissing: false,
+      importedAt: now,
+      capturedAt: input.capturedAt ?? input.exif.capturedAt ?? now,
+      exif: input.exif ?? {},
+      palette: input.palette,
+      albumIds: input.albumIds ? [...input.albumIds] : [],
+      rating: 5,
+      isMasterpiece: false,
+      framingMode: snap.settings.defaultFramingMode,
+      backNote: {
+        ...DEFAULT_BACK_SIDE_NOTE,
+        title: input.initialNote?.title !== undefined ? input.initialNote.title : baseTitle,
+        ...input.initialNote,
+      },
+      isLivePhoto: Boolean(input.isLivePhoto),
+      liveMimeType: input.isLivePhoto ? input.liveMimeType || 'video/mp4' : undefined,
+    };
+
+    snap.nextCollectionSeq = seq + 1;
+    snap.photos.unshift(item);
+
+    if (item.albumIds.length > 0) {
+      for (const alb of snap.albums) {
+        if (item.albumIds.includes(alb.id) && !alb.coverPhotoId) {
+          alb.coverPhotoId = item.id;
+        }
+      }
+    }
+
+    await this.persist(snap);
+    return structuredClone(item);
+  }
+
+  async markOriginalMissing(photoId: string, missing: boolean): Promise<PhotoItem | null> {
+    const snap = await this.loadSnapshot();
+    const target = snap.photos.find((p) => p.id === photoId);
+    if (!target) return null;
+    if (Boolean(target.originalMissing) === missing) return structuredClone(target);
+    target.originalMissing = missing;
+    await this.persist(snap);
+    return structuredClone(target);
+  }
+
+  async relinkPhotoSourceUri(
+    photoId: string,
+    patch: {
+      sourceUri: string;
+      fileName?: string;
+      mimeType?: string;
+      byteSize?: number;
+      width?: number;
+      height?: number;
+      thumbPath?: string;
+      thumbByteSize?: number;
+      exif?: PhotoItem['exif'];
+      palette?: [string, string, string];
+      isLivePhoto?: boolean;
+    }
+  ): Promise<PhotoItem> {
+    const snap = await this.loadSnapshot();
+    const target = snap.photos.find((p) => p.id === photoId);
+    if (!target) throw new Error(`Photo not found: ${photoId}`);
+    target.storageMode = 'uri_ref';
+    target.sourceUri = patch.sourceUri;
+    target.originalMissing = false;
+    if (patch.fileName) target.fileName = patch.fileName;
+    if (patch.mimeType) target.mimeType = patch.mimeType;
+    if (typeof patch.byteSize === 'number' && patch.byteSize > 0) target.byteSize = patch.byteSize;
+    if (typeof patch.width === 'number' && patch.width > 0) target.width = patch.width;
+    if (typeof patch.height === 'number' && patch.height > 0) target.height = patch.height;
+    if (patch.thumbPath) target.thumbPath = patch.thumbPath;
+    if (typeof patch.thumbByteSize === 'number') target.thumbByteSize = patch.thumbByteSize;
+    if (patch.exif && Object.keys(patch.exif).length > 0) target.exif = { ...target.exif, ...patch.exif };
+    if (patch.palette) target.palette = patch.palette;
+    if (typeof patch.isLivePhoto === 'boolean') {
+      target.isLivePhoto = patch.isLivePhoto;
+      target.liveSourceUri = patch.isLivePhoto ? patch.sourceUri : undefined;
+    }
+    await this.persist(snap);
+    return structuredClone(target);
+  }
+
+  async convertUriRefToLocalCopy(
+    photoId: string,
+    patch: { originalPath: string; byteSize?: number; liveVideoPath?: string; liveMimeType?: string }
+  ): Promise<PhotoItem> {
+    const snap = await this.loadSnapshot();
+    const target = snap.photos.find((p) => p.id === photoId);
+    if (!target) throw new Error(`Photo not found: ${photoId}`);
+    target.storageMode = 'local_copy';
+    target.originalPath = patch.originalPath;
+    target.originalMissing = false;
+    if (typeof patch.byteSize === 'number' && patch.byteSize > 0) {
+      target.byteSize = patch.byteSize;
+    }
+    if (patch.liveVideoPath) {
+      target.liveVideoPath = patch.liveVideoPath;
+      target.liveMimeType = patch.liveMimeType || 'video/mp4';
+    }
+    await this.persist(snap);
+    return structuredClone(target);
   }
 
   async updatePhotoNote(photoId: string, patch: Partial<BackSideNote>): Promise<PhotoItem> {
@@ -354,8 +488,12 @@ export class LibraryRepository {
     const idx = snap.photos.findIndex((p) => p.id === photoId);
     if (idx < 0) return;
     const [removed] = snap.photos.splice(idx, 1);
-    await this.fs.deleteFile(removed.originalPath);
-    await this.fs.deleteFile(removed.thumbPath);
+    if (getPhotoStorageMode(removed) === 'local_copy' && removed.originalPath) {
+      await this.fs.deleteFile(removed.originalPath);
+    }
+    if (removed.thumbPath) {
+      await this.fs.deleteFile(removed.thumbPath);
+    }
     if (removed.liveVideoPath) {
       await this.fs.deleteFile(removed.liveVideoPath);
     }
@@ -438,6 +576,51 @@ export class LibraryRepository {
     }
     await this.persist(snap);
   }
+}
+
+export function getPhotoStorageMode(photo: PhotoItem): PhotoStorageMode {
+  return photo.storageMode === 'uri_ref' ? 'uri_ref' : 'local_copy';
+}
+
+export interface LibraryStorageStats {
+  totalCount: number;
+  localCopyCount: number;
+  uriRefCount: number;
+  appOccupiedBytes: number;
+  savedBytes: number;
+}
+
+const DEFAULT_ESTIMATED_THUMB_BYTES = 90 * 1024;
+
+export function computeLibraryStorageStats(photos: PhotoItem[]): LibraryStorageStats {
+  let localCopyCount = 0;
+  let uriRefCount = 0;
+  let appOccupiedBytes = 0;
+  let savedBytes = 0;
+
+  for (const p of photos) {
+    const thumbBytes =
+      typeof p.thumbByteSize === 'number' && p.thumbByteSize > 0
+        ? p.thumbByteSize
+        : DEFAULT_ESTIMATED_THUMB_BYTES;
+
+    if (getPhotoStorageMode(p) === 'uri_ref') {
+      uriRefCount += 1;
+      appOccupiedBytes += thumbBytes;
+      savedBytes += Math.max(0, (p.byteSize || 0) - thumbBytes);
+    } else {
+      localCopyCount += 1;
+      appOccupiedBytes += (p.byteSize || 0) + thumbBytes;
+    }
+  }
+
+  return {
+    totalCount: photos.length,
+    localCopyCount,
+    uriRefCount,
+    appOccupiedBytes,
+    savedBytes,
+  };
 }
 
 export function getPhotoFocalLabel(photo: PhotoItem): string | null {

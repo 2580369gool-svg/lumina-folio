@@ -130,7 +130,6 @@ describe('v2 Viewer Gestures, Focal Zoom, Full-Card Backside 3D Flip, EXIF Drawe
         onUpdateMeta={async () => undefined}
         onUpdateNote={async () => undefined}
         onDeletePhoto={onDelete}
-        onOpenWatermarkForPhoto={() => undefined}
       />
     );
 

@@ -1,9 +1,12 @@
-import { Capacitor, registerPlugin } from '@capacitor/core';
+import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
+import type { ExifMeta, PhotoStorageMode } from '../types/library';
 
 export interface LuminaPermissionsStatus {
   photos: 'all' | 'limited' | 'denied';
   mediaLocation: boolean;
   camera: boolean;
+  photosPermanentlyDenied?: boolean;
+  cameraPermanentlyDenied?: boolean;
   isNative: boolean;
 }
 
@@ -22,11 +25,54 @@ export interface DeviceMediaEntry {
 
 export interface CameraCaptureResult {
   cancelled: boolean;
+  storageMode?: PhotoStorageMode;
   photoId?: string;
+  sourceUri?: string;
   originalPath?: string;
   fileName?: string;
   mimeType?: string;
   byteSize?: number;
+}
+
+export interface UriRefInspectionResult {
+  thumbPath: string;
+  thumbByteSize: number;
+  byteSize: number;
+  width: number;
+  height: number;
+  exif: ExifMeta;
+  palette: [string, string, string];
+  isLivePhoto: boolean;
+  capturedAt?: number;
+}
+
+export interface ResolveUriViewerResult {
+  missing: boolean;
+  fileUri?: string;
+  byteSize?: number;
+  reason?: string;
+}
+
+export interface LiveTempCacheResult {
+  found: boolean;
+  fileUri?: string;
+  reason?: string;
+}
+
+export interface AppVersionInfo {
+  versionName: string;
+  versionCode: number;
+}
+
+export interface UpdateDownloadProgress {
+  percent: number;
+  downloadedBytes: number;
+  totalBytes: number;
+}
+
+export interface DownloadAndInstallResult {
+  status: 'installer_launched' | 'needs_permission';
+  apkPath?: string;
 }
 
 interface LuminaMediaNativePlugin {
@@ -44,7 +90,28 @@ interface LuminaMediaNativePlugin {
     photoId: string;
     ext: string;
   }): Promise<{ originalPath: string; byteSize: number }>;
+  inspectUriForReference(options: {
+    contentUri: string;
+    photoId: string;
+  }): Promise<UriRefInspectionResult>;
+  resolveUriForViewer(options: {
+    contentUri: string;
+    photoId: string;
+    ext?: string;
+  }): Promise<ResolveUriViewerResult>;
+  extractLiveVideoToTempCache(options: {
+    contentUri: string;
+    photoId: string;
+  }): Promise<LiveTempCacheResult>;
+  cleanupTempViewerCache(): Promise<{ deletedCount: number }>;
   captureWithCamera(options: { photoId: string }): Promise<CameraCaptureResult>;
+  getAppVersion(): Promise<AppVersionInfo>;
+  cleanupUpdateCache(): Promise<{ deletedCount: number }>;
+  downloadAndInstallUpdate(options: { url: string }): Promise<DownloadAndInstallResult>;
+  addListener(
+    eventName: 'updateDownloadProgress',
+    listenerFunc: (progress: UpdateDownloadProgress) => void
+  ): Promise<PluginListenerHandle>;
 }
 
 const NativePlugin = registerPlugin<LuminaMediaNativePlugin>('LuminaMedia');
@@ -60,13 +127,22 @@ export const luminaMediaBridge = {
         photos: 'all',
         mediaLocation: true,
         camera: true,
+        photosPermanentlyDenied: false,
+        cameraPermanentlyDenied: false,
         isNative: false,
       };
     }
     try {
       return await NativePlugin.getPermissionsStatus();
     } catch {
-      return { photos: 'denied', mediaLocation: false, camera: false, isNative: true };
+      return {
+        photos: 'denied',
+        mediaLocation: false,
+        camera: false,
+        photosPermanentlyDenied: false,
+        cameraPermanentlyDenied: false,
+        isNative: true,
+      };
     }
   },
 
@@ -106,7 +182,98 @@ export const luminaMediaBridge = {
     return NativePlugin.copyUriToPrivateOriginal({ contentUri, photoId, ext });
   },
 
+  async inspectUriForReference(
+    contentUri: string,
+    photoId: string
+  ): Promise<UriRefInspectionResult> {
+    return NativePlugin.inspectUriForReference({ contentUri, photoId });
+  },
+
+  async resolveUriForViewer(
+    contentUri: string,
+    photoId: string,
+    ext = 'jpg'
+  ): Promise<{ missing: boolean; url?: string }> {
+    if (!this.isNativeAvailable()) {
+      return { missing: true };
+    }
+    const res = await NativePlugin.resolveUriForViewer({ contentUri, photoId, ext });
+    if (res.missing || !res.fileUri) {
+      return { missing: true };
+    }
+    return { missing: false, url: Capacitor.convertFileSrc(res.fileUri) };
+  },
+
+  async extractLiveVideoToTempCache(
+    contentUri: string,
+    photoId: string
+  ): Promise<{ found: boolean; url?: string }> {
+    if (!this.isNativeAvailable()) {
+      return { found: false };
+    }
+    const res = await NativePlugin.extractLiveVideoToTempCache({ contentUri, photoId });
+    if (!res.found || !res.fileUri) {
+      return { found: false };
+    }
+    return { found: true, url: Capacitor.convertFileSrc(res.fileUri) };
+  },
+
+  async cleanupTempViewerCache(): Promise<{ deletedCount: number }> {
+    if (!this.isNativeAvailable()) {
+      return { deletedCount: 0 };
+    }
+    try {
+      return await NativePlugin.cleanupTempViewerCache();
+    } catch {
+      return { deletedCount: 0 };
+    }
+  },
+
   async captureWithCamera(photoId: string): Promise<CameraCaptureResult> {
     return NativePlugin.captureWithCamera({ photoId });
+  },
+
+  async getAppVersion(): Promise<AppVersionInfo> {
+    if (!this.isNativeAvailable()) {
+      return { versionName: '2.0.1', versionCode: 6 };
+    }
+    try {
+      return await NativePlugin.getAppVersion();
+    } catch {
+      return { versionName: '2.0.1', versionCode: 6 };
+    }
+  },
+
+  async cleanupUpdateCache(): Promise<{ deletedCount: number }> {
+    if (!this.isNativeAvailable()) {
+      return { deletedCount: 0 };
+    }
+    try {
+      return await NativePlugin.cleanupUpdateCache();
+    } catch {
+      return { deletedCount: 0 };
+    }
+  },
+
+  async downloadAndInstallUpdate(
+    url: string,
+    onProgress?: (progress: UpdateDownloadProgress) => void
+  ): Promise<DownloadAndInstallResult> {
+    if (!this.isNativeAvailable()) {
+      if (typeof window !== 'undefined') {
+        window.open(url, '_blank', 'noopener,noreferrer');
+      }
+      return { status: 'installer_launched' };
+    }
+
+    let handle: PluginListenerHandle | null = null;
+    if (onProgress) {
+      handle = await NativePlugin.addListener('updateDownloadProgress', onProgress);
+    }
+    try {
+      return await NativePlugin.downloadAndInstallUpdate({ url });
+    } finally {
+      await handle?.remove();
+    }
   },
 };

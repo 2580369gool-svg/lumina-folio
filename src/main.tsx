@@ -10,6 +10,7 @@ import 'lxgw-wenkai-webfont/lxgwwenkai-regular.css';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { installNonInputSelectionGuard } from './state/scroll-lock';
 import './styles/liquid-glass.css';
 import './styles/animations.css';
@@ -29,7 +30,9 @@ const rootEl = document.getElementById('root');
 if (rootEl) {
   createRoot(rootEl).render(
     <StrictMode>
-      <App />
+      <ErrorBoundary>
+        <App />
+      </ErrorBoundary>
     </StrictMode>
   );
 }

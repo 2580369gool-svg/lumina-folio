@@ -1,0 +1,141 @@
+import { Palette } from 'lucide-react';
+import { useMemo } from 'react';
+import { triggerLightHaptic } from '../media/haptics';
+import {
+  buildFallbackPaletteEntry,
+  COLOR_FAMILY_OPTIONS,
+  sortPhotosBySpectrum,
+  type ColorFamily,
+  type PhotoPaletteEntry,
+} from '../media/palette-extractor';
+import type { HeroOriginRect } from '../state/viewer-gesture-machine';
+import { sanitizeImportedTitle } from '../storage/library-repo';
+import type { PhotoItem } from '../types/library';
+
+interface SpectrumWallViewProps {
+  photos: PhotoItem[];
+  thumbUrls: Record<string, string>;
+  palettes: Record<string, PhotoPaletteEntry>;
+  selectedFamily: ColorFamily;
+  onSelectFamily: (family: ColorFamily) => void;
+  onSelectPhoto: (photo: PhotoItem, originRect?: HeroOriginRect) => void;
+}
+
+function extractRect(el: HTMLElement | null): HeroOriginRect | undefined {
+  if (!el) return undefined;
+  const r = el.getBoundingClientRect();
+  if (r.width <= 0 || r.height <= 0) return undefined;
+  return { left: r.left, top: r.top, width: r.width, height: r.height };
+}
+
+export function SpectrumWallView({
+  photos,
+  thumbUrls,
+  palettes,
+  selectedFamily,
+  onSelectFamily,
+  onSelectPhoto,
+}: SpectrumWallViewProps) {
+  const familyCounts = useMemo(() => {
+    const counts: Record<ColorFamily, number> = {
+      all: photos.length,
+      red: 0,
+      orange: 0,
+      green: 0,
+      blue: 0,
+      purple: 0,
+      mono: 0,
+    };
+    for (const p of photos) {
+      const entry = palettes[p.id] ?? buildFallbackPaletteEntry(p);
+      counts[entry.family] += 1;
+    }
+    return counts;
+  }, [photos, palettes]);
+
+  const sortedPhotos = useMemo(
+    () => sortPhotosBySpectrum(photos, palettes, selectedFamily),
+    [photos, palettes, selectedFamily]
+  );
+
+  return (
+    <section className="spectrum-shell">
+      <div className="spectrum-head">
+        <div className="row" style={{ gap: 6 }}>
+          <Palette size={16} color="var(--accent-gold)" />
+          <h2 className="spectrum-title">光影色谱</h2>
+          <span className="spectrum-count">{sortedPhotos.length} 幅</span>
+        </div>
+        <span className="spectrum-sub">按主色相连续编排的私人彩虹墙</span>
+      </div>
+
+      {/* Lightweight Color Family Filter Chips */}
+      <div className="chip-row hide-scrollbar" role="tablist" aria-label="光影色谱色系筛选">
+        {COLOR_FAMILY_OPTIONS.map((opt) => {
+          const active = selectedFamily === opt.key;
+          const count = familyCounts[opt.key];
+          return (
+            <button
+              key={opt.key}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              className={`lg-pill chip-stable ${active ? 'active' : ''}`}
+              onClick={() => {
+                void triggerLightHaptic();
+                onSelectFamily(opt.key);
+              }}
+            >
+              <span className="spectrum-chip-dot" style={{ background: opt.dot }} />
+              <span>
+                {opt.label}
+                {opt.key !== 'all' && count > 0 ? ` (${count})` : ''}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      {sortedPhotos.length === 0 ? (
+        <div className="empty-state lg-surface">
+          <Palette size={34} color="var(--accent-gold)" />
+          <h2>当前色系下暂无作品</h2>
+          <p>切换上方色系胶囊，或继续入馆新的光影作品，色谱墙会自动按色相重新编排。</p>
+        </div>
+      ) : (
+        <div className="spectrum-grid">
+          {sortedPhotos.map((photo, idx) => {
+            const url = thumbUrls[photo.id];
+            const entry = palettes[photo.id] ?? buildFallbackPaletteEntry(photo);
+            return (
+              <div
+                key={photo.id}
+                data-photo-card-id={photo.id}
+                className="spectrum-cell"
+                onClick={(e) => {
+                  void triggerLightHaptic();
+                  onSelectPhoto(photo, extractRect(e.currentTarget));
+                }}
+              >
+                {url && (
+                  <img
+                    src={url}
+                    alt={sanitizeImportedTitle(photo.backNote.title) || photo.collectionNumber}
+                    loading={idx < 18 ? 'eager' : 'lazy'}
+                    decoding="async"
+                    draggable={false}
+                  />
+                )}
+                <div className="spectrum-swatch-strip" aria-hidden>
+                  {entry.swatches.map((hex, sIdx) => (
+                    <span key={`${hex}-${sIdx}`} style={{ backgroundColor: hex }} />
+                  ))}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </section>
+  );
+}

@@ -6,7 +6,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SettingsBackupModal } from '../src/components/SettingsBackupModal';
 import { resetScrollLockForTests } from '../src/state/scroll-lock';
 import { createEmptyLibrarySnapshot } from '../src/storage/library-repo';
-import { createMemoryFsAdapter } from '../src/storage/platform-fs';
 
 afterEach(() => {
   cleanup();
@@ -30,19 +29,22 @@ describe('v2 Native Permissions, Haptics & Theme Settings', () => {
   });
 
   it('renders Permission Center, 4-level Haptics selector, and 3-way Theme switcher in SettingsBackupModal and locks background scroll', async () => {
-    const memFs = createMemoryFsAdapter();
     const snap = createEmptyLibrarySnapshot();
     const onUpdateSettings = vi.fn(async (patch) => ({ ...snap.settings, ...patch }));
 
     render(
       <SettingsBackupModal
         open={true}
-        fs={memFs}
         snapshot={snap}
-        totalRawBytes={0}
+        storageStats={{
+          totalCount: 0,
+          localCopyCount: 0,
+          uriRefCount: 0,
+          appOccupiedBytes: 0,
+          savedBytes: 0,
+        }}
         onClose={() => undefined}
         onUpdateSettings={onUpdateSettings}
-        onRestoreFile={async () => undefined}
         onNotify={() => undefined}
       />
     );

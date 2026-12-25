@@ -1,8 +1,12 @@
-import { Edit3 } from 'lucide-react';
+import { Edit3, Palette } from 'lucide-react';
 import { useEffect, useRef, type RefObject } from 'react';
+import {
+  buildFallbackPaletteEntry,
+  type ColorFamily,
+  type PhotoPaletteEntry,
+} from '../media/palette-extractor';
 import { getPhotoFocalLabel, sanitizeImportedTitle } from '../storage/library-repo';
-import type { BackFontFamily, PhotoItem, WatermarkPreset } from '../types/library';
-import { WatermarkBar, watermarkBarHeight, WatermarkFloating } from './WatermarkOverlay';
+import type { BackFontFamily, PhotoItem } from '../types/library';
 
 interface PhotoCard3DProps {
   photo: PhotoItem;
@@ -12,7 +16,6 @@ interface PhotoCard3DProps {
   isDragging?: boolean;
   maxWidthPx?: number;
   maxHeightPx?: number;
-  watermarkPreset?: WatermarkPreset;
   slabRef?: RefObject<HTMLDivElement | null>;
   glareRef?: RefObject<HTMLDivElement | null>;
   liveVideoUrl?: string | null;
@@ -20,6 +23,9 @@ interface PhotoCard3DProps {
   liveMuted?: boolean;
   onLiveEnded?: () => void;
   onEditBackNote?: () => void;
+  paletteEntry?: PhotoPaletteEntry;
+  onCopyColorHex?: (hex: string) => void;
+  onExploreSimilarColor?: (family: ColorFamily) => void;
 }
 
 const FONT_CLASS_MAP: Record<BackFontFamily, string> = {
@@ -50,7 +56,6 @@ export function PhotoCard3D({
   isDragging = false,
   maxWidthPx = 336,
   maxHeightPx = 440,
-  watermarkPreset,
   slabRef,
   glareRef,
   liveVideoUrl,
@@ -58,6 +63,9 @@ export function PhotoCard3D({
   liveMuted = false,
   onLiveEnded,
   onEditBackNote,
+  paletteEntry,
+  onCopyColorHex,
+  onExploreSimilarColor,
 }: PhotoCard3DProps) {
   const framingPad =
     photo.framingMode === 'museum'
@@ -76,11 +84,9 @@ export function PhotoCard3D({
   const mediaW = Math.max(1, Math.round(rawW * scale));
   const mediaH = Math.max(1, Math.round(rawH * scale));
 
-  const showWm = Boolean(watermarkPreset?.enabledInViewer);
-  const wmBarH = showWm && watermarkPreset ? watermarkBarHeight(watermarkPreset, mediaW, mediaH) : 0;
-
   const cardW = mediaW + framingPad.w;
-  const cardH = mediaH + wmBarH + framingPad.h;
+  const cardH = mediaH + framingPad.h;
+  const resolvedPalette = paletteEntry ?? buildFallbackPaletteEntry(photo);
 
   const glareAngle = 115 + (((rotationY % 360) + 360) % 360) * 0.42;
   const tiltIntensity = Math.max(
@@ -141,7 +147,7 @@ export function PhotoCard3D({
               className="frame-inner-media"
               style={{
                 width: mediaW,
-                height: mediaH + wmBarH,
+                height: mediaH,
                 position: 'relative',
                 background: '#090b10',
               }}
@@ -164,9 +170,15 @@ export function PhotoCard3D({
                 {playingLive && liveVideoUrl && (
                   <video
                     ref={videoElRef}
+                    className="live-photo-video"
                     src={liveVideoUrl}
                     autoPlay
                     playsInline
+                    webkit-playsinline="true"
+                    controls={false}
+                    disablePictureInPicture
+                    disableRemotePlayback
+                    controlsList="nodownload noplaybackrate nofullscreen"
                     muted={liveMuted}
                     onEnded={onLiveEnded}
                     style={{
@@ -175,18 +187,10 @@ export function PhotoCard3D({
                       width: '100%',
                       height: '100%',
                       objectFit: 'contain',
-                      background: '#000',
+                      background: 'transparent',
                       pointerEvents: 'none',
                       animation: 'fadeIn 0.22s ease both',
                     }}
-                  />
-                )}
-                {showWm && watermarkPreset && (
-                  <WatermarkFloating
-                    preset={watermarkPreset}
-                    exif={photo.exif}
-                    mediaW={mediaW}
-                    mediaH={mediaH}
                   />
                 )}
                 <div
@@ -202,10 +206,6 @@ export function PhotoCard3D({
                   }}
                 />
               </div>
-
-              {showWm && watermarkPreset && wmBarH > 0 && (
-                <WatermarkBar preset={watermarkPreset} exif={photo.exif} width={mediaW} height={wmBarH} />
-              )}
             </div>
 
             {photo.framingMode === 'museum' && (
@@ -286,6 +286,41 @@ export function PhotoCard3D({
                   ? `“${note.content}”`
                   : '相纸背面尚留空白——轻点下方「编辑手记」，记录按下快门那一刻的光线与心境。'}
               </div>
+            </div>
+
+            <div className="back-palette-bar">
+              <div className="back-palette-swatches" role="group" aria-label="作品五色色卡">
+                {resolvedPalette.swatches.map((hex, sIdx) => (
+                  <button
+                    key={`${hex}-${sIdx}`}
+                    type="button"
+                    className="back-swatch-btn"
+                    title={`复制色值 ${hex.toUpperCase()}`}
+                    aria-label={`复制色值 ${hex.toUpperCase()}`}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onCopyColorHex?.(hex.toUpperCase());
+                    }}
+                  >
+                    <i style={{ backgroundColor: hex }} />
+                  </button>
+                ))}
+              </div>
+              {onExploreSimilarColor && (
+                <button
+                  type="button"
+                  className="back-spectrum-link"
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onExploreSimilarColor(resolvedPalette.family);
+                  }}
+                >
+                  <Palette size={10} />
+                  <span>同色系</span>
+                </button>
+              )}
             </div>
 
             <div className="back-foot">

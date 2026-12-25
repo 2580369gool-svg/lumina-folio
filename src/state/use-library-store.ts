@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { exportLibraryZip, restoreLibraryZip, restoreLibraryZipStream } from '../media/backup-archive';
 import type { buildPreviewAndPalette } from '../media/exif-palette';
 import { setGlobalHapticLevel, triggerCelebrationHaptic, triggerLightHaptic } from '../media/haptics';
 import { pairLivePhotoBatch } from '../media/motion-photo';
@@ -7,7 +6,9 @@ import { generateCuratedSampleArtworks } from '../media/sample-artworks';
 import { luminaMediaBridge, type DeviceMediaEntry } from '../native/lumina-media';
 import {
   aggregateFacets,
+  computeLibraryStorageStats,
   createEmptyLibrarySnapshot,
+  getPhotoStorageMode,
   guessExtension,
   LibraryRepository,
   makePhotoId,
@@ -22,7 +23,6 @@ import type {
   LibrarySnapshot,
   ManualLocation,
   PhotoItem,
-  WatermarkPreset,
 } from '../types/library';
 
 export interface ImportRitualState {
@@ -56,23 +56,39 @@ export function useLibraryStore(
 
   const hydrateThumbUrls = useCallback(
     async (photos: PhotoItem[]) => {
-      const updates: Record<string, string> = {};
-      for (const p of photos) {
+      if (photos.length === 0) return;
+
+      const loadSingle = async (p: PhotoItem): Promise<[string, string]> => {
         try {
           const url = await fs.readObjectUrl(p.thumbPath, 'image/jpeg');
-          updates[p.id] = url;
           if (url.startsWith('blob:')) createdBlobUrls.current.push(url);
+          return [p.id, url];
         } catch {
           try {
             const url = await fs.readObjectUrl(p.originalPath, p.mimeType);
-            updates[p.id] = url;
             if (url.startsWith('blob:')) createdBlobUrls.current.push(url);
+            return [p.id, url];
           } catch {
-            updates[p.id] = '';
+            return [p.id, ''];
           }
         }
+      };
+
+      // Prioritize first-screen photos concurrently, then stream remaining batches of 8
+      const FIRST_BATCH = 12;
+      const BATCH_SIZE = 8;
+      let cursor = 0;
+      while (cursor < photos.length) {
+        const size = cursor === 0 ? FIRST_BATCH : BATCH_SIZE;
+        const slice = photos.slice(cursor, cursor + size);
+        cursor += size;
+        const entries = await Promise.all(slice.map(loadSingle));
+        const updates: Record<string, string> = {};
+        for (const [id, url] of entries) {
+          updates[id] = url;
+        }
+        setThumbUrls((prev) => ({ ...prev, ...updates }));
       }
-      setThumbUrls((prev) => ({ ...prev, ...updates }));
     },
     [fs]
   );
@@ -112,11 +128,19 @@ export function useLibraryStore(
   );
 
   const importFiles = useCallback(
-    async (files: FileList | File[], targetAlbumId?: string) => {
+    async (
+      files: FileList | File[],
+      targetAlbumId?: string
+    ): Promise<{ importedCount: number; skippedVideosOnly: boolean }> => {
       const list = Array.from(files);
-      if (list.length === 0) return;
+      if (list.length === 0) return { importedCount: 0, skippedVideosOnly: false };
       const paired = pairLivePhotoBatch(list);
-      if (paired.length === 0) return;
+      if (paired.length === 0) {
+        const hasVideo = list.some(
+          (f) => f.type.startsWith('video/') || /\.(mp4|mov)$/i.test(f.name || '')
+        );
+        return { importedCount: 0, skippedVideosOnly: hasVideo };
+      }
 
       setBusyMessage(`正在无损归档 ${paired.length} 幅作品...`);
       try {
@@ -141,6 +165,7 @@ export function useLibraryStore(
 
         const nextSnap = await repo.loadSnapshot(true);
         await celebrateImported(imported, nextSnap);
+        return { importedCount: imported.length, skippedVideosOnly: false };
       } finally {
         setBusyMessage(null);
       }
@@ -151,29 +176,49 @@ export function useLibraryStore(
   const importNativeEntries = useCallback(
     async (entries: DeviceMediaEntry[], targetAlbumId?: string) => {
       if (entries.length === 0) return;
-      setBusyMessage(`正在从全相册无损直拷 ${entries.length} 幅原图...`);
+      const existingSnap = await repo.loadSnapshot();
+      const existingUris = new Set(
+        existingSnap.photos.map((p) => p.sourceUri).filter((u): u is string => Boolean(u))
+      );
+      const uniqueEntries = entries.filter((e) => !existingUris.has(e.contentUri));
+      if (uniqueEntries.length === 0) return;
+
+      setBusyMessage(`正在以相册引用模式轻量化入馆 ${uniqueEntries.length} 幅作品...`);
       try {
         const imported: PhotoItem[] = [];
-        for (const entry of entries) {
-          const photoId = makePhotoId();
-          const ext = guessExtension(entry.displayName, entry.mimeType);
-          const copied = await luminaMediaBridge.copyUriToPrivateOriginal(
-            entry.contentUri,
-            photoId,
-            ext
-          );
-          const item = await repo.importNativeCopiedPhoto({
-            photoId,
-            fileName: entry.displayName,
-            mimeType: entry.mimeType,
-            byteSize: copied.byteSize || entry.byteSize,
-            originalPath: copied.originalPath,
-            albumIds: targetAlbumId ? [targetAlbumId] : filter.albumId ? [filter.albumId] : [],
-          });
-          imported.push(item);
+        for (const entry of uniqueEntries) {
+          try {
+            const photoId = makePhotoId();
+            const inspected = await luminaMediaBridge.inspectUriForReference(
+              entry.contentUri,
+              photoId
+            );
+            const item = await repo.importUriRefPhoto({
+              photoId,
+              sourceUri: entry.contentUri,
+              fileName: entry.displayName,
+              mimeType: entry.mimeType || 'image/jpeg',
+              byteSize: inspected.byteSize || entry.byteSize,
+              width: inspected.width || entry.width || 1200,
+              height: inspected.height || entry.height || 900,
+              thumbPath: inspected.thumbPath,
+              thumbByteSize: inspected.thumbByteSize,
+              exif: inspected.exif ?? {},
+              palette: inspected.palette ?? ['#d97706', '#0369a1', '#312e81'],
+              capturedAt: inspected.capturedAt ?? entry.capturedAt,
+              isLivePhoto: inspected.isLivePhoto,
+              liveSourceUri: inspected.isLivePhoto ? entry.contentUri : undefined,
+              albumIds: targetAlbumId ? [targetAlbumId] : filter.albumId ? [filter.albumId] : [],
+            });
+            imported.push(item);
+          } catch {
+            // Isolate per-item import errors so remaining selected photos still succeed
+          }
         }
-        const nextSnap = await repo.loadSnapshot(true);
-        await celebrateImported(imported, nextSnap);
+        if (imported.length > 0) {
+          const nextSnap = await repo.loadSnapshot(true);
+          await celebrateImported(imported, nextSnap);
+        }
       } finally {
         setBusyMessage(null);
       }
@@ -185,18 +230,43 @@ export function useLibraryStore(
     if (!luminaMediaBridge.isNativeAvailable()) return false;
     const photoId = makePhotoId();
     const res = await luminaMediaBridge.captureWithCamera(photoId);
-    if (res.cancelled || !res.originalPath) return true;
+    if (res.cancelled) return true;
 
-    setBusyMessage('正在将相机直拍原图无损入馆...');
+    setBusyMessage('正在将相机直拍作品入馆...');
     try {
-      const item = await repo.importNativeCopiedPhoto({
-        photoId: res.photoId || photoId,
-        fileName: res.fileName || `OPPO_CAM_${Date.now()}.jpg`,
-        mimeType: res.mimeType || 'image/jpeg',
-        byteSize: res.byteSize || 0,
-        originalPath: res.originalPath,
-        albumIds: filter.albumId ? [filter.albumId] : [],
-      });
+      let item: PhotoItem;
+      if (res.storageMode === 'uri_ref' && res.sourceUri) {
+        const finalId = res.photoId || photoId;
+        const inspected = await luminaMediaBridge.inspectUriForReference(res.sourceUri, finalId);
+        item = await repo.importUriRefPhoto({
+          photoId: finalId,
+          sourceUri: res.sourceUri,
+          fileName: res.fileName || `Lumina_${Date.now()}.jpg`,
+          mimeType: res.mimeType || 'image/jpeg',
+          byteSize: inspected.byteSize || res.byteSize || 0,
+          width: inspected.width || 1200,
+          height: inspected.height || 900,
+          thumbPath: inspected.thumbPath,
+          thumbByteSize: inspected.thumbByteSize,
+          exif: inspected.exif ?? {},
+          palette: inspected.palette ?? ['#d97706', '#0369a1', '#312e81'],
+          capturedAt: inspected.capturedAt,
+          isLivePhoto: inspected.isLivePhoto,
+          liveSourceUri: inspected.isLivePhoto ? res.sourceUri : undefined,
+          albumIds: filter.albumId ? [filter.albumId] : [],
+        });
+      } else if (res.originalPath) {
+        item = await repo.importNativeCopiedPhoto({
+          photoId: res.photoId || photoId,
+          fileName: res.fileName || `OPPO_CAM_${Date.now()}.jpg`,
+          mimeType: res.mimeType || 'image/jpeg',
+          byteSize: res.byteSize || 0,
+          originalPath: res.originalPath,
+          albumIds: filter.albumId ? [filter.albumId] : [],
+        });
+      } else {
+        return true;
+      }
       const nextSnap = await repo.loadSnapshot(true);
       await celebrateImported([item], nextSnap);
     } finally {
@@ -311,75 +381,102 @@ export function useLibraryStore(
     [repo]
   );
 
-  const saveWatermark = useCallback(
-    async (preset: WatermarkPreset) => {
-      await repo.saveWatermarkPreset(preset);
-      await repo.saveSettings({ activeWatermarkPresetId: preset.id });
-      setSnapshot(await repo.loadSnapshot(true));
-    },
-    [repo]
-  );
-
   const loadOriginalUrl = useCallback(
     async (photo: PhotoItem): Promise<string> => {
+      if (getPhotoStorageMode(photo) === 'uri_ref') {
+        if (!photo.sourceUri) {
+          await repo.markOriginalMissing(photo.id, true);
+          setSnapshot(await repo.loadSnapshot(true));
+          return '';
+        }
+        const ext = guessExtension(photo.fileName, photo.mimeType);
+        const resolved = await luminaMediaBridge.resolveUriForViewer(photo.sourceUri, photo.id, ext);
+        if (resolved.missing || !resolved.url) {
+          await repo.markOriginalMissing(photo.id, true);
+          setSnapshot(await repo.loadSnapshot(true));
+          return '';
+        }
+        if (photo.originalMissing) {
+          await repo.markOriginalMissing(photo.id, false);
+          setSnapshot(await repo.loadSnapshot(true));
+        }
+        return resolved.url;
+      }
       return fs.readObjectUrl(photo.originalPath, photo.mimeType);
-    },
-    [fs]
-  );
-
-  const loadLiveVideoUrl = useCallback(
-    async (photo: PhotoItem): Promise<string> => {
-      if (!photo.liveVideoPath) return '';
-      return fs.readObjectUrl(photo.liveVideoPath, photo.liveMimeType || 'video/mp4');
-    },
-    [fs]
-  );
-
-  const readOriginalBytes = useCallback(
-    async (photo: PhotoItem): Promise<Uint8Array> => {
-      return fs.readBinary(photo.originalPath);
-    },
-    [fs]
-  );
-
-  const createBackupZip = useCallback(
-    async (onProgress?: (pct: number) => void): Promise<Uint8Array> => {
-      const current = await repo.loadSnapshot(true);
-      return exportLibraryZip(fs, current, onProgress);
     },
     [fs, repo]
   );
 
-  const restoreFromBackupZip = useCallback(
-    async (zipBytes: Uint8Array, mode: 'replace' | 'merge', onProgress?: (pct: number) => void) => {
-      const restored = await restoreLibraryZip(fs, zipBytes, mode, onProgress);
-      const reloaded = await repo.loadSnapshot(true);
-      setSnapshot(reloaded);
-      await hydrateThumbUrls(restored.photos);
-    },
-    [fs, repo, hydrateThumbUrls]
-  );
-
-  const restoreFromBackupFile = useCallback(
-    async (file: File, mode: 'replace' | 'merge', onProgress?: (pct: number) => void) => {
-      const SLICE = 2 * 1024 * 1024;
-      async function* fileChunks() {
-        if (file.size < 4) throw new Error('Invalid backup archive: empty file');
-        const magic = new Uint8Array(await file.slice(0, 4).arrayBuffer());
-        if (magic[0] !== 0x50 || magic[1] !== 0x4b) {
-          throw new Error('Invalid backup archive: not a valid ZIP file');
-        }
-        for (let offset = 0; offset < file.size; offset += SLICE) {
-          const buf = await file.slice(offset, Math.min(file.size, offset + SLICE)).arrayBuffer();
-          yield new Uint8Array(buf);
+  const loadLiveVideoUrl = useCallback(
+    async (photo: PhotoItem): Promise<string> => {
+      if (photo.liveVideoPath) {
+        return fs.readObjectUrl(photo.liveVideoPath, photo.liveMimeType || 'video/mp4');
+      }
+      const source = photo.liveSourceUri || photo.sourceUri;
+      if (getPhotoStorageMode(photo) === 'uri_ref' && source) {
+        const res = await luminaMediaBridge.extractLiveVideoToTempCache(source, photo.id);
+        if (res.found && res.url) {
+          return res.url;
         }
       }
-      const restored = await restoreLibraryZipStream(fs, fileChunks(), file.size, mode, onProgress);
-      const reloaded = await repo.loadSnapshot(true);
-      setSnapshot(reloaded);
-      await hydrateThumbUrls(restored.photos);
+      return '';
     },
-    [fs, repo, hydrateThumbUrls]
+    [fs]
+  );
+
+  const relinkPhotoFromNativeEntry = useCallback(
+    async (photoId: string, entry: DeviceMediaEntry) => {
+      setBusyMessage('正在重新关联系统相册原图...');
+      try {
+        const inspected = await luminaMediaBridge.inspectUriForReference(entry.contentUri, photoId);
+        const updated = await repo.relinkPhotoSourceUri(photoId, {
+          sourceUri: entry.contentUri,
+          fileName: entry.displayName,
+          mimeType: entry.mimeType || 'image/jpeg',
+          byteSize: inspected.byteSize || entry.byteSize,
+          width: inspected.width || entry.width,
+          height: inspected.height || entry.height,
+          thumbPath: inspected.thumbPath,
+          thumbByteSize: inspected.thumbByteSize,
+          exif: inspected.exif,
+          palette: inspected.palette,
+          isLivePhoto: inspected.isLivePhoto,
+        });
+        const nextSnap = await repo.loadSnapshot(true);
+        setSnapshot(nextSnap);
+        await hydrateThumbUrls([updated]);
+      } finally {
+        setBusyMessage(null);
+      }
+    },
+    [repo, hydrateThumbUrls]
+  );
+
+  const lockPhotoAsLocalCopy = useCallback(
+    async (photo: PhotoItem): Promise<boolean> => {
+      if (getPhotoStorageMode(photo) === 'local_copy') return true;
+      if (!photo.sourceUri || !luminaMediaBridge.isNativeAvailable()) return false;
+
+      setBusyMessage('正在将原图私密锁存至本机馆藏...');
+      try {
+        const ext = guessExtension(photo.fileName, photo.mimeType);
+        const copied = await luminaMediaBridge.copyUriToPrivateOriginal(
+          photo.sourceUri,
+          photo.id,
+          ext
+        );
+        await repo.convertUriRefToLocalCopy(photo.id, {
+          originalPath: copied.originalPath,
+          byteSize: copied.byteSize || photo.byteSize,
+        });
+        setSnapshot(await repo.loadSnapshot(true));
+        void triggerLightHaptic();
+        return true;
+      } finally {
+        setBusyMessage(null);
+      }
+    },
+    [repo]
   );
 
   const visiblePhotos = useMemo(
@@ -387,20 +484,13 @@ export function useLibraryStore(
     [snapshot.photos, filter, snapshot.settings.defaultSortBy]
   );
   const facets = useMemo(() => aggregateFacets(snapshot.photos), [snapshot.photos]);
-  const activeWatermark = useMemo(
-    () =>
-      snapshot.watermarkPresets.find((w) => w.id === snapshot.settings.activeWatermarkPresetId) ??
-      snapshot.watermarkPresets[0],
-    [snapshot.watermarkPresets, snapshot.settings.activeWatermarkPresetId]
-  );
 
-  const totalRawBytes = useMemo(
-    () => snapshot.photos.reduce((sum, p) => sum + (p.byteSize || 0), 0),
+  const storageStats = useMemo(
+    () => computeLibraryStorageStats(snapshot.photos),
     [snapshot.photos]
   );
 
   return {
-    fs,
     ready,
     busyMessage,
     snapshot,
@@ -413,8 +503,7 @@ export function useLibraryStore(
     thumbUrls,
     ritual,
     setRitual,
-    activeWatermark,
-    totalRawBytes,
+    storageStats,
     importFiles,
     importNativeEntries,
     captureFromNativeCamera,
@@ -427,12 +516,9 @@ export function useLibraryStore(
     createAlbum,
     removeAlbum,
     updateSettings,
-    saveWatermark,
     loadOriginalUrl,
     loadLiveVideoUrl,
-    readOriginalBytes,
-    createBackupZip,
-    restoreFromBackupZip,
-    restoreFromBackupFile,
+    relinkPhotoFromNativeEntry,
+    lockPhotoAsLocalCopy,
   };
 }

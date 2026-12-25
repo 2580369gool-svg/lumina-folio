@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AlbumManagerModal } from './components/AlbumManagerModal';
 import { AmbientBackdrop } from './components/AmbientBackdrop';
+import { AppUpdateModal } from './components/AppUpdateModal';
 import { BlindBoxModal } from './components/BlindBoxModal';
 import { DarkroomSlideshow } from './components/DarkroomSlideshow';
 import { DeviceAlbumPickerModal } from './components/DeviceAlbumPickerModal';
@@ -10,10 +11,24 @@ import { GalleryHeader, type TopTab } from './components/GalleryHeader';
 import { GalleryViews } from './components/GalleryViews';
 import { ImmersiveViewer } from './components/ImmersiveViewer';
 import { ImportRitualOverlay } from './components/ImportRitualOverlay';
+import { ImportActionSheet, PermissionGuideModal } from './components/PermissionGuideModal';
 import { SettingsBackupModal } from './components/SettingsBackupModal';
-import { WatermarkStudioModal } from './components/WatermarkStudioModal';
+import { SpectrumWallView } from './components/SpectrumWallView';
 import type { buildPreviewAndPalette } from './media/exif-palette';
+import {
+  loadPaletteCache,
+  removePaletteCacheEntry,
+  savePaletteCache,
+  schedulePaletteExtractionBatch,
+  type ColorFamily,
+  type PhotoPaletteEntry,
+} from './media/palette-extractor';
 import { luminaMediaBridge } from './native/lumina-media';
+import {
+  APP_FALLBACK_VERSION,
+  checkForAppUpdate,
+  type ReleaseUpdateInfo,
+} from './state/app-updater';
 import { installGlobalBackListener } from './state/back-stack';
 import { applyThemeToDocument } from './state/theme-manager';
 import { useLibraryStore } from './state/use-library-store';
@@ -34,24 +49,66 @@ export function App({ fsOverride, previewOverride }: AppProps) {
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
 
   const [activeTab, setActiveTab] = useState<TopTab>('gallery');
+  const [spectrumOpen, setSpectrumOpen] = useState(false);
+  const [spectrumFamily, setSpectrumFamily] = useState<ColorFamily>('all');
+  const [palettes, setPalettes] = useState<Record<string, PhotoPaletteEntry>>(() =>
+    loadPaletteCache()
+  );
   const [viewerPhotoId, setViewerPhotoId] = useState<string | null>(null);
   const [viewerOriginRect, setViewerOriginRect] = useState<HeroOriginRect | null>(null);
   const [blindBoxOpen, setBlindBoxOpen] = useState(false);
   const [slideshowOpen, setSlideshowOpen] = useState(false);
   const [albumModalOpen, setAlbumModalOpen] = useState(false);
+  const [importSheetOpen, setImportSheetOpen] = useState(false);
   const [devicePickerOpen, setDevicePickerOpen] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  const [watermarkTarget, setWatermarkTarget] = useState<{ open: boolean; photo?: PhotoItem }>({
+  const [relinkPhotoId, setRelinkPhotoId] = useState<string | null>(null);
+  const [permGuide, setPermGuide] = useState<{ open: boolean; scope: 'photos' | 'camera' }>({
     open: false,
+    scope: 'photos',
   });
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [mapFocusPhoto, setMapFocusPhoto] = useState<PhotoItem | null>(null);
   const [mapPickingPhoto, setMapPickingPhoto] = useState<PhotoItem | null>(null);
   const [effectiveTheme, setEffectiveTheme] = useState<'dark' | 'light'>('dark');
   const [chromeHidden, setChromeHidden] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [appVersion, setAppVersion] = useState<string>(APP_FALLBACK_VERSION);
+  const [pendingUpdate, setPendingUpdate] = useState<ReleaseUpdateInfo | null>(null);
+  const [updateModalOpen, setUpdateModalOpen] = useState(false);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [downloadingUpdate, setDownloadingUpdate] = useState(false);
+  const [updateProgress, setUpdateProgress] = useState(0);
+  const [updateError, setUpdateError] = useState<string | null>(null);
 
   useEffect(() => {
     installGlobalBackListener();
+  }, []);
+
+  // Cold-start: clean leftover update APKs & temp viewer caches + silent GitHub Releases update check
+  useEffect(() => {
+    let cancelled = false;
+    void luminaMediaBridge.cleanupUpdateCache();
+    void luminaMediaBridge.cleanupTempViewerCache();
+    void luminaMediaBridge.getAppVersion().then((info) => {
+      if (!cancelled && info.versionName) {
+        setAppVersion(info.versionName);
+      }
+      if (!luminaMediaBridge.isNativeAvailable()) return;
+      setTimeout(() => {
+        if (cancelled) return;
+        void checkForAppUpdate({ currentVersion: info.versionName }).then((res) => {
+          if (cancelled) return;
+          if (res.status === 'update-available') {
+            setPendingUpdate(res.release);
+            setUpdateError(null);
+            setUpdateModalOpen(true);
+          }
+        });
+      }, 1200);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   // Sync Dark / Light / System Liquid Glass Theme + Native ColorOS Status/Nav Bar Icons
@@ -123,7 +180,26 @@ export function App({ fsOverride, previewOverride }: AppProps) {
     if (activeTab !== 'map') {
       setMapPickingPhoto(null);
     }
-  }, [activeTab]);
+  }, [activeTab, spectrumOpen]);
+
+  // Background non-blocking incremental 5-color palette extraction from small thumbnails only
+  const palettesRef = useRef(palettes);
+  palettesRef.current = palettes;
+  useEffect(() => {
+    if (!store.ready || store.snapshot.photos.length === 0) return;
+    return schedulePaletteExtractionBatch(
+      store.snapshot.photos,
+      store.thumbUrls,
+      palettesRef.current,
+      (updates) => {
+        setPalettes((prev) => {
+          const merged = { ...prev, ...updates };
+          savePaletteCache(merged);
+          return merged;
+        });
+      }
+    );
+  }, [store.ready, store.snapshot.photos, store.thumbUrls]);
 
   const showNotice = (msg: string) => {
     setToastMsg(msg);
@@ -142,20 +218,89 @@ export function App({ fsOverride, previewOverride }: AppProps) {
     [store.snapshot.photos]
   );
 
+  const handleManualCheckUpdate = async () => {
+    if (checkingUpdate) return;
+    setCheckingUpdate(true);
+    try {
+      const info = await luminaMediaBridge.getAppVersion();
+      if (info.versionName) setAppVersion(info.versionName);
+      const res = await checkForAppUpdate({ currentVersion: info.versionName || appVersion });
+      if (res.status === 'update-available') {
+        setPendingUpdate(res.release);
+        setUpdateError(null);
+        setUpdateModalOpen(true);
+      } else if (res.status === 'up-to-date') {
+        showNotice(`当前已是最新版本 (v${res.currentVersion})`);
+      } else {
+        showNotice(res.message);
+      }
+    } finally {
+      setCheckingUpdate(false);
+    }
+  };
+
+  const handleInstallUpdate = async () => {
+    if (!pendingUpdate || downloadingUpdate) return;
+    setDownloadingUpdate(true);
+    setUpdateProgress(2);
+    setUpdateError(null);
+    try {
+      const res = await luminaMediaBridge.downloadAndInstallUpdate(pendingUpdate.apkUrl, (p) => {
+        setUpdateProgress(p.percent);
+      });
+      if (res.status === 'needs_permission') {
+        setUpdateError('请先在系统设置中开启“允许安装未知应用”，返回后再次点击“立即更新”');
+      } else {
+        setUpdateModalOpen(false);
+        showNotice('安装包已就绪，请按系统提示完成覆盖安装');
+      }
+    } catch (err) {
+      setUpdateError(err instanceof Error ? err.message : '更新下载失败，请稍后重试');
+    } finally {
+      setDownloadingUpdate(false);
+    }
+  };
+
   const triggerSystemFilePicker = () => {
     fileInputRef.current?.click();
   };
 
-  const triggerSmartImport = () => {
-    if (luminaMediaBridge.isNativeAvailable()) {
-      setDevicePickerOpen(true);
-    } else {
+  const triggerSmartImport = async () => {
+    if (!luminaMediaBridge.isNativeAvailable()) {
       triggerSystemFilePicker();
+      return;
     }
+    let status = await luminaMediaBridge.getPermissionsStatus();
+    if (status.photos === 'denied' || !status.mediaLocation) {
+      status = await luminaMediaBridge.requestAppPermissions('photos');
+    }
+    if (status.photos === 'denied') {
+      if (status.photosPermanentlyDenied) {
+        setPermGuide({ open: true, scope: 'photos' });
+      } else {
+        showNotice('需要相册权限以无损读取原图，也可在系统设置中开启');
+      }
+      return;
+    }
+    setDevicePickerOpen(true);
   };
 
   const triggerCameraCapture = async () => {
     try {
+      if (luminaMediaBridge.isNativeAvailable()) {
+        let status = await luminaMediaBridge.getPermissionsStatus();
+        if (!status.camera) {
+          status = await luminaMediaBridge.requestAppPermissions('camera');
+        }
+        if (!status.camera) {
+          if (status.cameraPermanentlyDenied) {
+            setPermGuide({ open: true, scope: 'camera' });
+          } else {
+            showNotice('未授予相机权限，无法调起拍摄');
+          }
+          return;
+        }
+      }
       const handledNatively = await store.captureFromNativeCamera();
       if (!handledNatively) {
         cameraInputRef.current?.click();
@@ -163,6 +308,24 @@ export function App({ fsOverride, previewOverride }: AppProps) {
     } catch (err) {
       showNotice(err instanceof Error ? err.message : '无法调起系统相机');
     }
+  };
+
+  const handleCopyColorHex = (hex: string) => {
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      void navigator.clipboard.writeText(hex).catch(() => undefined);
+    }
+    showNotice(`已复制色值 ${hex}`);
+  };
+
+  const handleRemovePhotoWithCache = async (photoId: string) => {
+    await store.removePhoto(photoId);
+    removePaletteCacheEntry(photoId);
+    setPalettes((prev) => {
+      if (!(photoId in prev)) return prev;
+      const next = { ...prev };
+      delete next[photoId];
+      return next;
+    });
   };
 
   const openPhotoInViewer = (photo: PhotoItem, originRect?: HeroOriginRect) => {
@@ -201,7 +364,11 @@ export function App({ fsOverride, previewOverride }: AppProps) {
         style={{ display: 'none' }}
         onChange={(e) => {
           if (e.target.files && e.target.files.length > 0) {
-            void store.importFiles(e.target.files);
+            void store.importFiles(e.target.files).then((res) => {
+              if (res?.skippedVideosOnly) {
+                showNotice('仅选择视频文件无法单独入馆，请与对应照片一同选择');
+              }
+            });
             e.target.value = '';
           }
         }}
@@ -216,7 +383,11 @@ export function App({ fsOverride, previewOverride }: AppProps) {
         style={{ display: 'none' }}
         onChange={(e) => {
           if (e.target.files && e.target.files.length > 0) {
-            void store.importFiles(e.target.files);
+            void store.importFiles(e.target.files).then((res) => {
+              if (res?.skippedVideosOnly) {
+                showNotice('仅选择视频文件无法单独入馆，请与对应照片一同选择');
+              }
+            });
             e.target.value = '';
           }
         }}
@@ -231,28 +402,41 @@ export function App({ fsOverride, previewOverride }: AppProps) {
       )}
 
       <main className="app-shell">
-        <GalleryHeader
-          settings={store.snapshot.settings}
-          effectiveTheme={effectiveTheme}
-          chromeHidden={chromeHidden && activeTab !== 'map'}
-          photoCount={store.snapshot.photos.length}
-          activeTab={activeTab}
-          onTabChange={setActiveTab}
-          viewMode={store.viewMode}
-          onViewModeChange={store.setViewMode}
-          filter={store.filter}
-          onFilterChange={store.setFilter}
-          facets={store.facets}
-          albums={store.snapshot.albums}
-          onStartSlideshow={() => setSlideshowOpen(true)}
-          onOpenAlbumManager={() => setAlbumModalOpen(true)}
-          onToggleTheme={() => {
-            const nextMode = effectiveTheme === 'dark' ? 'light' : 'dark';
-            void store.updateSettings({ themeMode: nextMode });
-          }}
-        />
+        {!spectrumOpen && (
+          <GalleryHeader
+            settings={store.snapshot.settings}
+            effectiveTheme={effectiveTheme}
+            chromeHidden={chromeHidden && activeTab !== 'map'}
+            photoCount={store.snapshot.photos.length}
+            activeTab={activeTab}
+            onTabChange={setActiveTab}
+            viewMode={store.viewMode}
+            onViewModeChange={store.setViewMode}
+            filter={store.filter}
+            onFilterChange={store.setFilter}
+            facets={store.facets}
+            albums={store.snapshot.albums}
+            onStartSlideshow={() => setSlideshowOpen(true)}
+            onOpenAlbumManager={() => setAlbumModalOpen(true)}
+            onToggleTheme={() => {
+              const nextMode = effectiveTheme === 'dark' ? 'light' : 'dark';
+              void store.updateSettings({ themeMode: nextMode });
+            }}
+          />
+        )}
 
-        {store.ready && activeTab === 'map' && (
+        {store.ready && spectrumOpen && (
+          <SpectrumWallView
+            photos={store.snapshot.photos}
+            thumbUrls={store.thumbUrls}
+            palettes={palettes}
+            selectedFamily={spectrumFamily}
+            onSelectFamily={setSpectrumFamily}
+            onSelectPhoto={openPhotoInViewer}
+          />
+        )}
+
+        {store.ready && !spectrumOpen && activeTab === 'map' && (
           <FootprintMapView
             photos={store.snapshot.photos}
             thumbUrls={store.thumbUrls}
@@ -272,7 +456,7 @@ export function App({ fsOverride, previewOverride }: AppProps) {
           />
         )}
 
-        {store.ready && activeTab !== 'map' && (
+        {store.ready && !spectrumOpen && activeTab !== 'map' && (
           <GalleryViews
             activeTab={activeTab}
             allPhotosCount={store.snapshot.photos.length}
@@ -282,9 +466,8 @@ export function App({ fsOverride, previewOverride }: AppProps) {
             allPhotos={store.snapshot.photos}
             thumbUrls={store.thumbUrls}
             viewMode={store.viewMode}
-            activeWatermark={store.activeWatermark}
             onSelectPhoto={openPhotoInViewer}
-            onTriggerImport={triggerSmartImport}
+            onTriggerImport={() => void triggerSmartImport()}
             onTriggerCamera={() => void triggerCameraCapture()}
             onLoadSamples={() => void store.loadSampleArtworks()}
             onClearSamples={() => void store.clearSamples()}
@@ -301,39 +484,74 @@ export function App({ fsOverride, previewOverride }: AppProps) {
         activeSection={
           blindBoxOpen
             ? 'blindbox'
-            : watermarkTarget.open
-              ? 'watermark'
-              : settingsOpen
-                ? 'settings'
+            : settingsOpen
+              ? 'settings'
+              : spectrumOpen
+                ? 'spectrum'
                 : 'gallery'
         }
         chromeHidden={chromeHidden && activeTab !== 'map'}
         hasPhotos={store.snapshot.photos.length > 0}
         onGoGallery={() => {
+          setSpectrumOpen(false);
           setActiveTab('gallery');
           setBlindBoxOpen(false);
           setSettingsOpen(false);
-          setWatermarkTarget({ open: false });
           setChromeHidden(false);
         }}
         onOpenBlindBox={() => setBlindBoxOpen(true)}
-        onTriggerImport={triggerSmartImport}
-        onTriggerCamera={() => void triggerCameraCapture()}
-        onOpenWatermarkStudio={() =>
-          setWatermarkTarget({
-            open: true,
-            photo: store.visiblePhotos[0] ?? store.snapshot.photos[0],
-          })
-        }
+        onOpenImportMenu={() => setImportSheetOpen(true)}
+        onOpenSpectrum={() => {
+          setSpectrumOpen(true);
+          setBlindBoxOpen(false);
+          setSettingsOpen(false);
+          setChromeHidden(false);
+        }}
         onOpenSettings={() => setSettingsOpen(true)}
       />
 
-      {/* Native Full-Album Lossless Picker (Preserves 100% GPS & OPPO Live Photo MP4 Streams) */}
+      {/* Liquid Glass "+ 入馆" Dual-Option Sheet (Album Import / Native Camera) */}
+      <ImportActionSheet
+        open={importSheetOpen}
+        onClose={() => setImportSheetOpen(false)}
+        onPickAlbum={() => void triggerSmartImport()}
+        onTakePhoto={() => void triggerCameraCapture()}
+      />
+
+      {/* Liquid Glass Permanently-Denied Permission Guide Modal */}
+      <PermissionGuideModal
+        open={permGuide.open}
+        scope={permGuide.scope}
+        onOpenSettings={() => void luminaMediaBridge.openSystemPermissionSettings()}
+        onClose={() => setPermGuide((prev) => ({ ...prev, open: false }))}
+      />
+
+      {/* Native Full-Album Picker (URI Reference Mode & Single-Photo Relink Mode) */}
       <DeviceAlbumPickerModal
-        open={devicePickerOpen}
-        onClose={() => setDevicePickerOpen(false)}
-        onImportEntries={(entries) => store.importNativeEntries(entries)}
+        open={devicePickerOpen || Boolean(relinkPhotoId)}
+        singleSelectMode={Boolean(relinkPhotoId)}
+        customTitle={relinkPhotoId ? '选择新的系统相册原图以重新关联' : undefined}
+        confirmLabel={relinkPhotoId ? '确认重新关联' : undefined}
+        onClose={() => {
+          setDevicePickerOpen(false);
+          setRelinkPhotoId(null);
+        }}
+        onImportEntries={async (entries) => {
+          if (relinkPhotoId && entries[0]) {
+            const targetId = relinkPhotoId;
+            setRelinkPhotoId(null);
+            await store.relinkPhotoFromNativeEntry(targetId, entries[0]);
+            showNotice('已重新关联系统相册原图');
+          } else {
+            await store.importNativeEntries(entries);
+          }
+        }}
         onFallbackSystemPicker={triggerSystemFilePicker}
+        onPermissionPermanentlyDenied={(scope) => {
+          setDevicePickerOpen(false);
+          setRelinkPhotoId(null);
+          setPermGuide({ open: true, scope });
+        }}
       />
 
       {/* Confetti Cannon & Feeling Popup Ritual */}
@@ -353,8 +571,8 @@ export function App({ fsOverride, previewOverride }: AppProps) {
           currentIndex={activeViewerIndex}
           thumbUrls={store.thumbUrls}
           albums={store.snapshot.albums}
-          activeWatermark={store.activeWatermark}
           originRect={viewerOriginRect}
+          palettes={palettes}
           onChangeIndex={(nextIdx) => {
             const nextPhoto = store.visiblePhotos[nextIdx];
             if (nextPhoto) setViewerPhotoId(nextPhoto.id);
@@ -367,29 +585,37 @@ export function App({ fsOverride, previewOverride }: AppProps) {
           onLoadLiveVideoUrl={store.loadLiveVideoUrl}
           onUpdateMeta={store.updateMeta}
           onUpdateNote={store.updateNote}
-          onDeletePhoto={store.removePhoto}
-          onOpenWatermarkForPhoto={(photo) => setWatermarkTarget({ open: true, photo })}
+          onDeletePhoto={handleRemovePhotoWithCache}
           onOpenPhotoOnMap={(photo, pickMode) => {
             setViewerPhotoId(null);
+            setSpectrumOpen(false);
             setMapFocusPhoto(photo);
             setMapPickingPhoto(pickMode ? photo : null);
             setActiveTab('map');
           }}
-        />
-      )}
-
-      {/* Non-Destructive Watermark Studio */}
-      {store.activeWatermark && (
-        <WatermarkStudioModal
-          open={watermarkTarget.open}
-          presets={store.snapshot.watermarkPresets}
-          activePreset={store.activeWatermark}
-          targetPhoto={watermarkTarget.photo ?? store.visiblePhotos[0] ?? store.snapshot.photos[0]}
-          thumbUrls={store.thumbUrls}
-          onClose={() => setWatermarkTarget({ open: false })}
-          onSavePreset={store.saveWatermark}
-          onReadOriginalBytes={store.readOriginalBytes}
-          onNotify={showNotice}
+          onCopyColorHex={handleCopyColorHex}
+          onExploreSimilarColor={(family) => {
+            setViewerPhotoId(null);
+            setSpectrumFamily(family);
+            setSpectrumOpen(true);
+            setChromeHidden(false);
+          }}
+          onRelinkOriginal={(target) => {
+            if (luminaMediaBridge.isNativeAvailable()) {
+              setRelinkPhotoId(target.id);
+            } else {
+              showNotice('请在手机端相册中选择原图进行重新关联');
+            }
+          }}
+          onLockAsLocalCopy={async (target) => {
+            const ok = await store.lockPhotoAsLocalCopy(target);
+            if (ok) {
+              showNotice('已私密锁存至本机馆藏，系统相册删除不受影响');
+            } else {
+              showNotice('当前环境不支持私密锁存，请在手机端操作');
+            }
+            return ok;
+          }}
         />
       )}
 
@@ -427,16 +653,29 @@ export function App({ fsOverride, previewOverride }: AppProps) {
         }}
       />
 
-      {/* Settings, Permissions, Theme/Haptics & Lossless ZIP Backup / Restore */}
+      {/* Settings, Permissions, Theme/Haptics & Storage Stats */}
       <SettingsBackupModal
         open={settingsOpen}
-        fs={store.fs}
         snapshot={store.snapshot}
-        totalRawBytes={store.totalRawBytes}
+        storageStats={store.storageStats}
+        currentVersion={appVersion}
+        checkingUpdate={checkingUpdate}
+        onCheckUpdate={() => void handleManualCheckUpdate()}
         onClose={() => setSettingsOpen(false)}
         onUpdateSettings={store.updateSettings}
-        onRestoreFile={store.restoreFromBackupFile}
         onNotify={showNotice}
+      />
+
+      {/* In-App Liquid Glass Update Dialog */}
+      <AppUpdateModal
+        open={updateModalOpen}
+        currentVersion={appVersion}
+        release={pendingUpdate}
+        downloading={downloadingUpdate}
+        downloadProgress={updateProgress}
+        errorMessage={updateError}
+        onUpdateNow={() => void handleInstallUpdate()}
+        onClose={() => setUpdateModalOpen(false)}
       />
     </>
   );

@@ -41,6 +41,7 @@ export function DarkroomSlideshow({
   onClose,
 }: DarkroomSlideshowProps) {
   const [idx, setIdx] = useState(0);
+  const [prevPhotoId, setPrevPhotoId] = useState<string | null>(null);
   const [style, setStyle] = useState<SlideshowStyle>(initialStyle);
   const [hudVisible, setHudVisible] = useState(true);
 
@@ -52,19 +53,61 @@ export function DarkroomSlideshow({
   }, [initialStyle]);
 
   useEffect(() => {
-    if (!open || photos.length === 0) return;
+    if (!open) {
+      setPrevPhotoId(null);
+      return;
+    }
     setIdx(0);
+    setPrevPhotoId(null);
     setHudVisible(true);
-    const timer = setInterval(() => {
-      setIdx((prev) => (prev + 1) % photos.length);
-    }, intervalSec * 1000);
-    return () => clearInterval(timer);
-  }, [open, photos.length, intervalSec]);
+  }, [open, photos.length]);
+
+  useEffect(() => {
+    if (!open || photos.length === 0) return;
+    let timer: ReturnType<typeof setInterval> | null = null;
+
+    const start = () => {
+      if (timer) clearInterval(timer);
+      timer = setInterval(() => {
+        setIdx((prev) => {
+          const prevItem = photos[prev % photos.length];
+          if (prevItem) setPrevPhotoId(prevItem.id);
+          return (prev + 1) % photos.length;
+        });
+      }, intervalSec * 1000);
+    };
+
+    const onVisibilityChange = () => {
+      if (typeof document !== 'undefined' && document.hidden) {
+        if (timer) {
+          clearInterval(timer);
+          timer = null;
+        }
+      } else {
+        start();
+      }
+    };
+
+    if (typeof document === 'undefined' || !document.hidden) {
+      start();
+    }
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibilityChange);
+    }
+
+    return () => {
+      if (timer) clearInterval(timer);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibilityChange);
+      }
+    };
+  }, [open, photos, intervalSec, style]);
 
   if (!open || photos.length === 0) return null;
 
   const current = photos[idx % photos.length];
   const url = thumbUrls[current.id] || '';
+  const prevUrl = prevPhotoId ? thumbUrls[prevPhotoId] || '' : '';
   const focal = getPhotoFocalLabel(current);
   const animName = ANIM_BY_STYLE[style] || 'darkroomBreathe';
 
@@ -103,6 +146,7 @@ export function DarkroomSlideshow({
               style={{ padding: '5px 10px', fontSize: '0.72rem' }}
               onClick={() => {
                 void triggerLightHaptic();
+                setPrevPhotoId(current.id);
                 setStyle(key);
                 onChangeStyle?.(key);
               }}
@@ -122,7 +166,24 @@ export function DarkroomSlideshow({
         </button>
       </div>
 
-      <div key={`${current.id}-${idx}-${style}`} className="darkroom-photo">
+      {prevUrl && (
+        <div
+          key={`prev-${prevPhotoId}-${idx}-${style}`}
+          aria-hidden
+          className="darkroom-photo"
+          style={{
+            position: 'absolute',
+            inset: 0,
+            pointerEvents: 'none',
+            opacity: 0,
+            transition: 'opacity 0.55s ease',
+          }}
+        >
+          <img src={prevUrl} alt="" draggable={false} />
+        </div>
+      )}
+
+      <div key={`${current.id}-${idx}-${style}`} className="darkroom-photo" style={{ position: 'relative', zIndex: 2 }}>
         {url && (
           <img
             src={url}

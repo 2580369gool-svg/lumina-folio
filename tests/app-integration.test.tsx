@@ -47,7 +47,7 @@ describe('Lumina Folio App Integration Flow', () => {
     expect(Array.from(await fs.readBinary(snap.photos[0].originalPath))).toEqual([11, 22, 33, 44, 55]);
 
     // Turn off auto-popup in Settings, then import a second photo and verify no feeling modal opens
-    fireEvent.click(screen.getByText('设置备份'));
+    fireEvent.click(screen.getByText('设置'));
     const toggleBtn = await screen.findByLabelText('自动弹出拍摄感受弹窗开关');
     fireEvent.click(toggleBtn);
     fireEvent.click(screen.getByLabelText('关闭'));

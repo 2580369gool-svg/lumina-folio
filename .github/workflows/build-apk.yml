@@ -25,7 +25,7 @@ jobs:
           cache: 'npm'
 
       - name: Setup Temurin JDK 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: 'temurin'
           java-version: '21'
@@ -72,7 +72,7 @@ jobs:
             echo "::error::No APK found in release output!"
             exit 1
           fi
-          OUT_APK="流光影集_OPPO_FindX9Pro_v2.0.0.apk"
+          OUT_APK="流光影集_OPPO_FindX9Pro_v2.0.1.apk"
           cp "$RAW_APK" "$OUT_APK"
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name "apksigner" | sort -V | tail -n 1)
           "$APKSIGNER" verify --verbose "$OUT_APK"
@@ -86,19 +86,20 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: lumina-folio-release-apk
-          path: 流光影集_OPPO_FindX9Pro_v2.0.0.apk
+          path: 流光影集_OPPO_FindX9Pro_v2.0.1.apk
           if-no-files-found: error
 
       - name: Publish latest APK to GitHub Release
         if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.0.0
-          name: "流光影集 Lumina Folio v2.0.0 (OPPO Find X9 Pro 旗舰全能版)"
+          tag_name: v2.0.1
+          name: "流光影集 Lumina Folio v2.0.1 (OPPO Find X9 Pro 轻量化旗舰版)"
           body: |
-            ### 流光影集 (Lumina Folio) v2.0.0 — OPPO Find X9 Pro (PLG110 / ColorOS 17) 旗舰全能升级版
-            - **120Hz 原生级触控根治**：矩阵直驱双指焦点缩放与延迟原图解码、3D 相纸正反全卡面顺畅翻转、1:1 相册三联视差滑轨、FLIP 缩略图扩充过渡动画、引用计数弹窗底层滚动锁、全局屏蔽 UI 文本长按复制菜单。
-            - **实况照片 · 相机直拍 · 全相册权限中心 · 足迹地图**：支持 OPPO 单文件实况照片无损解析与有声播放、系统相机全像素直拍入馆、全相册无损原图选片（保 100% GPS 与实况流）、方案 A 街道级在线瓦片 + 离线矢量回退足迹地图（支持手动补标无 GPS 作品）。
-            - **视觉与策展进化**：暗夜黑曜 / 晨雾冰晶双套液态玻璃主题、Twitter 式上下滑自动隐栏、上下边缘柔和羽化模糊、7 种排序、完整 EXIF 四组详情抽屉、删除二次确认、四档震动调节、叠化背景景深虚化、放映厅 4 特效与拾光抽卡 5 卡扇形洗牌。
-          files: 流光影集_OPPO_FindX9Pro_v2.0.0.apk
+            ### 流光影集 (Lumina Folio) v2.0.1 — 轻量化架构与 120Hz 体验全面精修
+            - **相册引用轻量化存储（零重复占空间）**：新导入相册作品与相机直拍（直存 DCIM/LuminaFolio）仅保存轻量缩略图与系统原图 URI，100% 只读兼容老馆藏 116 幅本地原图；支持大图原图失效兜底重关联与单张私密锁存，移除冗余本地 ZIP 备份。
+            - **光影色谱彩虹墙与 3D 色卡联动**：底栏重组为对称 5 项（展厅 / 拾光抽卡 / + 入馆 / 光影色谱 / 设置），点击「+ 入馆」弹出液态玻璃二选一菜单；新增本地 48×48 小缩略图 5 色主色卡提取与色系彩虹墙，3D 背面支持点击复制色值与一键同色系筛选。
+            - **120Hz 动画、3D 把玩与实况精修**：单图纯 GPU FLIP 共享元素过渡、快滑防卡顿与 EXIF 即时同步、背景双层平滑渐显、3D 翻面动画与最短角度归位、3D 长按实况恢复与屏蔽 WebView 默认视频控件、3D 顶部提示 2 秒自动淡出。
+            - **系统适配与稳定性加固**：全量替换原生 `<select>` 为液态玻璃组件、接入公开仓库应用内检查更新与自动覆盖安装（含残留包自动清理）、完善首次相册/相机动态权限与永久拒绝引导、关闭 Android Force Dark、新增全局 ErrorBoundary 与后台自动暂停实况/放映厅。
+          files: 流光影集_OPPO_FindX9Pro_v2.0.1.apk
           make_latest: true

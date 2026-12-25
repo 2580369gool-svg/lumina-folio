@@ -1,15 +1,14 @@
-import { Camera, Dices, Images, Plus, Settings, Stamp } from 'lucide-react';
+import { Dices, Images, Palette, Plus, Settings } from 'lucide-react';
 import { triggerLightHaptic } from '../media/haptics';
 
 interface FloatingDockProps {
-  activeSection: 'gallery' | 'blindbox' | 'watermark' | 'settings';
+  activeSection: 'gallery' | 'blindbox' | 'spectrum' | 'settings';
   chromeHidden?: boolean;
   hasPhotos: boolean;
   onGoGallery: () => void;
   onOpenBlindBox: () => void;
-  onTriggerImport: () => void;
-  onTriggerCamera?: () => void;
-  onOpenWatermarkStudio: () => void;
+  onOpenImportMenu: () => void;
+  onOpenSpectrum: () => void;
   onOpenSettings: () => void;
 }
 
@@ -19,9 +18,8 @@ export function FloatingDock({
   hasPhotos,
   onGoGallery,
   onOpenBlindBox,
-  onTriggerImport,
-  onTriggerCamera,
-  onOpenWatermarkStudio,
+  onOpenImportMenu,
+  onOpenSpectrum,
   onOpenSettings,
 }: FloatingDockProps) {
   return (
@@ -44,53 +42,36 @@ export function FloatingDock({
         onClick={() => {
           void triggerLightHaptic();
           if (hasPhotos) onOpenBlindBox();
-          else onTriggerImport();
+          else onOpenImportMenu();
         }}
       >
         <Dices size={18} />
         <span>拾光抽卡</span>
       </button>
 
-      <div className="dock-center-group">
-        <button
-          type="button"
-          className="dock-add-pill"
-          aria-label="导入无损原图"
-          onClick={() => {
-            void triggerLightHaptic();
-            onTriggerImport();
-          }}
-        >
-          <Plus size={15} strokeWidth={2.5} />
-          <span>入馆</span>
-        </button>
-
-        {onTriggerCamera && (
-          <button
-            type="button"
-            className="dock-cam-btn"
-            aria-label="调用相机拍摄"
-            title="调用系统相机直拍原图入馆"
-            onClick={() => {
-              void triggerLightHaptic();
-              onTriggerCamera();
-            }}
-          >
-            <Camera size={15} />
-          </button>
-        )}
-      </div>
+      <button
+        type="button"
+        className="dock-add-pill"
+        aria-label="入馆菜单"
+        onClick={() => {
+          void triggerLightHaptic();
+          onOpenImportMenu();
+        }}
+      >
+        <Plus size={15} strokeWidth={2.5} />
+        <span>入馆</span>
+      </button>
 
       <button
         type="button"
-        className={`dock-btn ${activeSection === 'watermark' ? 'active' : ''}`}
+        className={`dock-btn ${activeSection === 'spectrum' ? 'active' : ''}`}
         onClick={() => {
           void triggerLightHaptic();
-          onOpenWatermarkStudio();
+          onOpenSpectrum();
         }}
       >
-        <Stamp size={18} />
-        <span>水印工坊</span>
+        <Palette size={18} />
+        <span>光影色谱</span>
       </button>
 
       <button
@@ -102,7 +83,7 @@ export function FloatingDock({
         }}
       >
         <Settings size={18} />
-        <span>设置备份</span>
+        <span>设置</span>
       </button>
     </nav>
   );

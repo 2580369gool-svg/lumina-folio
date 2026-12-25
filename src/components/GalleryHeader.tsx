@@ -1,6 +1,7 @@
 import {
   ArrowUpDown,
-  Camera,
+  Check,
+  ChevronDown,
   Compass,
   Film,
   FolderHeart,
@@ -15,7 +16,10 @@ import {
   Sun,
   X,
 } from 'lucide-react';
+import { useState } from 'react';
 import { triggerLightHaptic } from '../media/haptics';
+import { useBackHandler } from '../state/back-stack';
+import { useScrollLock } from '../state/scroll-lock';
 import type {
   Album,
   AppSettings,
@@ -24,7 +28,7 @@ import type {
   PhotoSortBy,
 } from '../types/library';
 
-export type TopTab = 'gallery' | 'albums' | 'map' | 'facets';
+export type TopTab = 'gallery' | 'albums' | 'map';
 
 const SORT_LABELS: Record<PhotoSortBy, string> = {
   importedDesc: '入馆：最新',
@@ -79,6 +83,11 @@ export function GalleryHeader({
 }: GalleryHeaderProps) {
   const activeAlbum = albums.find((a) => a.id === filter.albumId);
   const currentSort: PhotoSortBy = filter.sortBy ?? settings.defaultSortBy ?? 'importedDesc';
+  const [sortSheetOpen, setSortSheetOpen] = useState(false);
+
+  useBackHandler(sortSheetOpen, () => setSortSheetOpen(false));
+  useScrollLock(sortSheetOpen);
+
   const hasAnyFilter = Boolean(
     filter.albumId ||
       filter.focalLength ||
@@ -89,6 +98,7 @@ export function GalleryHeader({
   );
 
   return (
+    <>
     <header className={`gallery-header ${chromeHidden ? 'is-chrome-hidden' : ''}`}>
       {/* Row 1: Brand Title + Quick Theme Switch + Darkroom Slideshow */}
       <div className="header-brand-row">
@@ -176,7 +186,7 @@ export function GalleryHeader({
         </div>
       </div>
 
-      {/* Top 4-Tab Segmented Liquid Glass Capsule */}
+      {/* Top 3-Tab Segmented Liquid Glass Capsule */}
       <div className="segmented lg-surface">
         <button
           type="button"
@@ -211,17 +221,6 @@ export function GalleryHeader({
           <Compass size={12} />
           <span>足迹地图</span>
         </button>
-        <button
-          type="button"
-          className={`lg-pill ${activeTab === 'facets' ? 'active' : ''}`}
-          onClick={() => {
-            void triggerLightHaptic();
-            onTabChange('facets');
-          }}
-        >
-          <Camera size={12} />
-          <span>器材快筛</span>
-        </button>
       </div>
 
       {/* Active Album Banner */}
@@ -250,50 +249,27 @@ export function GalleryHeader({
       {/* Sort Selector + EXIF Quick-Filter Chips */}
       {activeTab !== 'map' && activeTab !== 'albums' && photoCount > 0 && (
         <div className="chip-row hide-scrollbar">
-          {/* 7-Way Sort Pill */}
-          <label
-            className="lg-pill lg-surface"
-            style={{ padding: '4px 9px', fontSize: '0.72rem', position: 'relative' }}
+          {/* 7-Way Liquid Glass Sort Pill (No Native <select>) */}
+          <button
+            type="button"
+            aria-label="照片排序方式"
+            aria-haspopup="dialog"
+            aria-expanded={sortSheetOpen}
+            className={`lg-pill lg-surface ${sortSheetOpen ? 'active' : ''}`}
+            style={{ padding: '4px 10px', fontSize: '0.72rem' }}
+            onClick={() => {
+              void triggerLightHaptic();
+              setSortSheetOpen(true);
+            }}
           >
             <ArrowUpDown size={11} color="var(--accent-gold)" />
-            <select
-              aria-label="照片排序方式"
-              value={currentSort}
-              onChange={(e) => {
-                void triggerLightHaptic();
-                onFilterChange({ ...filter, sortBy: e.target.value as PhotoSortBy });
-              }}
-              style={{
-                background: 'transparent',
-                border: 'none',
-                outline: 'none',
-                fontSize: '0.72rem',
-                fontWeight: 600,
-                color: 'inherit',
-                cursor: 'pointer',
-              }}
-            >
-              {(Object.keys(SORT_LABELS) as PhotoSortBy[]).map((key) => (
-                <option key={key} value={key} style={{ color: '#0f172a', background: '#f8fafc' }}>
-                  {SORT_LABELS[key]}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          {hasAnyFilter && (
-            <button
-              type="button"
-              className="lg-pill lg-pill-gold"
-              onClick={() => onFilterChange({ sortBy: filter.sortBy })}
-            >
-              <X size={12} /> 重置
-            </button>
-          )}
+            <span>{SORT_LABELS[currentSort]}</span>
+            <ChevronDown size={11} style={{ opacity: 0.72 }} />
+          </button>
 
           <button
             type="button"
-            className={`lg-pill ${filter.onlyMasterpiece ? 'active' : ''}`}
+            className={`lg-pill chip-stable ${filter.onlyMasterpiece ? 'active' : ''}`}
             onClick={() =>
               onFilterChange({ ...filter, onlyMasterpiece: filter.onlyMasterpiece ? undefined : true })
             }
@@ -305,7 +281,7 @@ export function GalleryHeader({
           {(facets.liveCount ?? 0) > 0 && (
             <button
               type="button"
-              className={`lg-pill ${filter.onlyLive ? 'active' : ''}`}
+              className={`lg-pill chip-stable ${filter.onlyLive ? 'active' : ''}`}
               onClick={() => onFilterChange({ ...filter, onlyLive: filter.onlyLive ? undefined : true })}
             >
               <Radio size={11} color="#f59e0b" />
@@ -318,7 +294,7 @@ export function GalleryHeader({
             <button
               key={fl}
               type="button"
-              className={`lg-pill ${filter.focalLength === fl ? 'active' : ''}`}
+              className={`lg-pill chip-stable ${filter.focalLength === fl ? 'active' : ''}`}
               onClick={() =>
                 onFilterChange({ ...filter, focalLength: filter.focalLength === fl ? undefined : fl })
               }
@@ -328,23 +304,76 @@ export function GalleryHeader({
             </button>
           ))}
 
-          {activeTab === 'facets' && facets.cameras.length > 0 && <span className="chip-label">机身</span>}
-          {activeTab === 'facets' &&
-            facets.cameras.map((cam) => (
-              <button
-                key={cam}
-                type="button"
-                className={`lg-pill ${filter.cameraModel === cam ? 'active' : ''}`}
-                onClick={() =>
-                  onFilterChange({ ...filter, cameraModel: filter.cameraModel === cam ? undefined : cam })
-                }
-              >
-                <Camera size={11} />
-                <span>{cam}</span>
-              </button>
-            ))}
+          {hasAnyFilter && (
+            <button
+              type="button"
+              className="lg-pill lg-pill-gold"
+              onClick={() => onFilterChange({ sortBy: filter.sortBy })}
+            >
+              <X size={12} /> 重置
+            </button>
+          )}
         </div>
       )}
     </header>
+
+    {sortSheetOpen && (
+      <div
+        className="sheet-overlay"
+        role="dialog"
+        aria-modal="true"
+        aria-label="选择照片排序方式"
+        onClick={() => setSortSheetOpen(false)}
+      >
+        <div className="sheet-panel lg-sheet" onClick={(e) => e.stopPropagation()}>
+          <div className="sheet-grabber" />
+          <div className="sheet-title">
+            <span className="row" style={{ gap: 6 }}>
+              <ArrowUpDown size={15} color="var(--accent-gold)" />
+              <span>作品排序方式</span>
+            </span>
+            <button
+              type="button"
+              aria-label="关闭排序菜单"
+              className="lg-pill icon-btn"
+              onClick={() => setSortSheetOpen(false)}
+            >
+              <X size={16} />
+            </button>
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+            {(Object.keys(SORT_LABELS) as PhotoSortBy[]).map((key) => {
+              const selected = currentSort === key;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  role="option"
+                  aria-selected={selected}
+                  className={`lg-pill ${selected ? 'lg-pill-gold' : 'lg-surface'}`}
+                  style={{
+                    width: '100%',
+                    justifyContent: 'space-between',
+                    padding: '11px 14px',
+                    borderRadius: 14,
+                    fontSize: '0.84rem',
+                  }}
+                  onClick={() => {
+                    void triggerLightHaptic();
+                    onFilterChange({ ...filter, sortBy: key });
+                    setSortSheetOpen(false);
+                  }}
+                >
+                  <span>{SORT_LABELS[key]}</span>
+                  {selected && <Check size={15} />}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+    )}
+    </>
   );
 }

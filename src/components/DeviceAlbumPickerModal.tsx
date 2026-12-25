@@ -1,5 +1,5 @@
 import { Check, FolderOpen, ImagePlus, ShieldAlert, X } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { triggerLightHaptic } from '../media/haptics';
 import {
   luminaMediaBridge,
@@ -11,16 +11,24 @@ import { useScrollLock } from '../state/scroll-lock';
 
 interface DeviceAlbumPickerModalProps {
   open: boolean;
+  singleSelectMode?: boolean;
+  customTitle?: string;
+  confirmLabel?: string;
   onClose: () => void;
   onImportEntries: (entries: DeviceMediaEntry[]) => Promise<void>;
   onFallbackSystemPicker: () => void;
+  onPermissionPermanentlyDenied?: (scope: 'photos' | 'camera') => void;
 }
 
 export function DeviceAlbumPickerModal({
   open,
+  singleSelectMode = false,
+  customTitle,
+  confirmLabel,
   onClose,
   onImportEntries,
   onFallbackSystemPicker,
+  onPermissionPermanentlyDenied,
 }: DeviceAlbumPickerModalProps) {
   const [perm, setPerm] = useState<LuminaPermissionsStatus | null>(null);
   const [buckets, setBuckets] = useState<string[]>([]);
@@ -28,20 +36,27 @@ export function DeviceAlbumPickerModal({
   const [items, setItems] = useState<DeviceMediaEntry[]>([]);
   const [selectedMap, setSelectedMap] = useState<Map<string, DeviceMediaEntry>>(new Map());
   const [loading, setLoading] = useState(false);
+  const loadSeqRef = useRef(0);
 
   useBackHandler(open, onClose);
   useScrollLock(open);
 
   const loadPhotos = async (bucket = '') => {
+    const seq = ++loadSeqRef.current;
     setLoading(true);
     try {
       const status = await luminaMediaBridge.getPermissionsStatus();
+      if (seq !== loadSeqRef.current) return;
       setPerm(status);
-      if (status.photos === 'denied') {
+      if (status.photos === 'denied' || !status.mediaLocation) {
         const req = await luminaMediaBridge.requestAppPermissions('photos');
+        if (seq !== loadSeqRef.current) return;
         setPerm(req);
         if (req.photos === 'denied') {
           setItems([]);
+          if (req.photosPermanentlyDenied) {
+            onPermissionPermanentlyDenied?.('photos');
+          }
           return;
         }
       }
@@ -50,10 +65,13 @@ export function DeviceAlbumPickerModal({
         offset: 0,
         bucketName: bucket,
       });
+      if (seq !== loadSeqRef.current) return;
       setItems(res.items);
       if (res.buckets.length > 0) setBuckets(res.buckets);
     } finally {
-      setLoading(false);
+      if (seq === loadSeqRef.current) {
+        setLoading(false);
+      }
     }
   };
 
@@ -70,6 +88,10 @@ export function DeviceAlbumPickerModal({
   const toggleSelect = (entry: DeviceMediaEntry) => {
     void triggerLightHaptic();
     setSelectedMap((prev) => {
+      if (singleSelectMode) {
+        if (prev.has(entry.id)) return new Map();
+        return new Map([[entry.id, entry]]);
+      }
       const next = new Map(prev);
       if (next.has(entry.id)) next.delete(entry.id);
       else next.set(entry.id, entry);
@@ -94,7 +116,7 @@ export function DeviceAlbumPickerModal({
         <div className="sheet-title" style={{ flexShrink: 0 }}>
           <div className="row">
             <FolderOpen size={17} color="var(--accent-gold)" />
-            <span>全相册无损原图直选（保 GPS 与实况流）</span>
+            <span>{customTitle || '全相册原图引用入馆（零重复占用 · 保 GPS 与实况）'}</span>
           </div>
           <button type="button" aria-label="关闭" className="lg-pill icon-btn" onClick={onClose}>
             <X size={16} />
@@ -104,16 +126,37 @@ export function DeviceAlbumPickerModal({
         {perm?.photos === 'limited' && (
           <div
             className="row-between lg-surface"
-            style={{ padding: '7px 10px', borderRadius: 12, marginBottom: 8, fontSize: '0.72rem', flexShrink: 0 }}
+            style={{
+              padding: '7px 10px',
+              borderRadius: 12,
+              marginBottom: 8,
+              fontSize: '0.72rem',
+              flexShrink: 0,
+              gap: 6,
+            }}
           >
-            <span style={{ color: 'var(--text-secondary)' }}>当前为“部分照片”权限，可开启访问全部相册</span>
+            <span style={{ color: 'var(--text-secondary)', flex: 1 }}>
+              当前仅允许访问部分照片，可重新选择或开启全部权限
+            </span>
+            <button
+              type="button"
+              className="lg-pill"
+              style={{ padding: '3px 8px', fontSize: '0.68rem' }}
+              onClick={async () => {
+                const updated = await luminaMediaBridge.requestAppPermissions('photos');
+                setPerm(updated);
+                void loadPhotos(activeBucket);
+              }}
+            >
+              重新选图
+            </button>
             <button
               type="button"
               className="lg-pill lg-pill-gold"
-              style={{ padding: '3px 9px', fontSize: '0.69rem' }}
+              style={{ padding: '3px 8px', fontSize: '0.68rem' }}
               onClick={() => void luminaMediaBridge.openSystemPermissionSettings()}
             >
-              开启全部权限
+              全部允许
             </button>
           </div>
         )}
@@ -305,7 +348,10 @@ export function DeviceAlbumPickerModal({
             onClick={() => void handleConfirmImport()}
           >
             <ImagePlus size={15} />
-            <span>无损入馆 {selectedMap.size > 0 ? `(${selectedMap.size} 张)` : ''}</span>
+            <span>
+              {confirmLabel || '轻量入馆'}
+              {selectedMap.size > 0 && !singleSelectMode ? ` (${selectedMap.size} 张)` : ''}
+            </span>
           </button>
         </div>
       </div>

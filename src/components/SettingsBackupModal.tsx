@@ -1,62 +1,60 @@
 import {
-  ArchiveRestore,
-  HardDriveDownload,
+  HardDrive,
   LockOpen,
   Moon,
-  ShieldCheck,
+  RefreshCw,
   Smartphone,
   Sun,
   Vibrate,
   X,
 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
-import { streamLibraryZip } from '../media/backup-archive';
-import { createDeviceFileSink, timestampForFileName } from '../media/device-export';
+import { useEffect, useState } from 'react';
 import { triggerLightHaptic } from '../media/haptics';
 import { luminaMediaBridge, type LuminaPermissionsStatus } from '../native/lumina-media';
 import { useBackHandler } from '../state/back-stack';
 import { useScrollLock } from '../state/scroll-lock';
-import type { FsAdapter } from '../storage/platform-fs';
+import type { LibraryStorageStats } from '../storage/library-repo';
 import type { AppSettings, HapticLevel, LibrarySnapshot, ThemeMode } from '../types/library';
 
 interface SettingsBackupModalProps {
   open: boolean;
-  fs: FsAdapter;
   snapshot: LibrarySnapshot;
-  totalRawBytes: number;
+  storageStats: LibraryStorageStats;
+  currentVersion?: string;
+  checkingUpdate?: boolean;
+  onCheckUpdate?: () => void;
   onClose: () => void;
   onUpdateSettings: (patch: Partial<AppSettings>) => Promise<AppSettings>;
-  onRestoreFile: (
-    file: File,
-    mode: 'replace' | 'merge',
-    onProgress?: (pct: number) => void
-  ) => Promise<void>;
   onNotify: (msg: string) => void;
+}
+
+function formatMb(bytes: number): string {
+  const mb = Math.max(0, bytes) / (1024 * 1024);
+  if (mb >= 100) return mb.toFixed(1);
+  return mb.toFixed(2);
 }
 
 export function SettingsBackupModal({
   open,
-  fs,
   snapshot,
-  totalRawBytes,
+  storageStats,
+  currentVersion = '2.0.1',
+  checkingUpdate = false,
+  onCheckUpdate,
   onClose,
   onUpdateSettings,
-  onRestoreFile,
   onNotify,
 }: SettingsBackupModalProps) {
   const s = snapshot.settings;
   const [title, setTitle] = useState(s.galleryTitle);
   const [subtitle, setSubtitle] = useState(s.gallerySubtitle);
   const [author, setAuthor] = useState(s.photographerName);
-  const [progress, setProgress] = useState<number | null>(null);
-  const [restoreMode, setRestoreMode] = useState<'merge' | 'replace'>('merge');
   const [perms, setPerms] = useState<LuminaPermissionsStatus>({
     photos: 'all',
     mediaLocation: true,
     camera: true,
     isNative: false,
   });
-  const restoreInputRef = useRef<HTMLInputElement | null>(null);
 
   useBackHandler(open, onClose);
   useScrollLock(open);
@@ -71,7 +69,6 @@ export function SettingsBackupModal({
       setTitle(s.galleryTitle);
       setSubtitle(s.gallerySubtitle);
       setAuthor(s.photographerName);
-      setProgress(null);
       void refreshPerms();
     }
   }, [open, s.galleryTitle, s.gallerySubtitle, s.photographerName]);
@@ -97,67 +94,62 @@ export function SettingsBackupModal({
     }
   };
 
-  const handleExportBackup = async () => {
-    setProgress(2);
-    try {
-      const fileName = `LuminaFolio_LosslessBackup_${timestampForFileName()}.zip`;
-      const sink = createDeviceFileSink(fileName, 'application/zip');
-      await streamLibraryZip(
-        fs,
-        snapshot,
-        async (chunk) => {
-          await sink.write(chunk);
-        },
-        (pct) => setProgress(pct)
-      );
-      const res = await sink.finish();
-      onNotify(`无损备份包已导出至 ${res.displayPath}`);
-    } catch (err) {
-      onNotify(`备份失败：${err instanceof Error ? err.message : '未知错误'}`);
-    } finally {
-      setTimeout(() => setProgress(null), 900);
-    }
-  };
-
-  const handleRestoreFile = async (file?: File) => {
-    if (!file) return;
-    setProgress(5);
-    try {
-      await onRestoreFile(file, restoreMode, (pct) => setProgress(pct));
-      onNotify('无损备份包已完整校验并恢复至馆藏！');
-    } catch (err) {
-      onNotify(`恢复已安全中止（现有馆藏毫发无损）：${err instanceof Error ? err.message : '格式错误'}`);
-    } finally {
-      setTimeout(() => setProgress(null), 900);
-      if (restoreInputRef.current) restoreInputRef.current.value = '';
-    }
-  };
-
-  const totalMb = (totalRawBytes / (1024 * 1024)).toFixed(2);
+  const occupiedMb = formatMb(storageStats.appOccupiedBytes);
+  const savedMb = formatMb(storageStats.savedBytes);
 
   return (
     <div className="modal-overlay" onClick={onClose}>
       <div className="modal-card lg-sheet anim-modal" onClick={(e) => e.stopPropagation()}>
         <div className="sheet-title" style={{ flexShrink: 0 }}>
-          <span>暗房设置 · 权限与无损备份</span>
+          <span>暗房设置 · 权限与存储</span>
           <button type="button" aria-label="关闭" className="lg-pill icon-btn" onClick={onClose}>
             <X size={16} />
           </button>
         </div>
 
         <div className="modal-scroll-body hide-scrollbar">
+          {/* ==================== STORAGE STATS (LOCAL COPY VS URI REF) ==================== */}
           <div className="stat-tiles">
             <div className="stat-tile lg-surface">
-              <strong>{snapshot.photos.length}</strong>
-              <small>馆藏原图 (幅)</small>
+              <strong>{storageStats.totalCount}</strong>
+              <small>
+                馆藏总数 (幅)
+              </small>
             </div>
             <div className="stat-tile lg-surface">
-              <strong>{snapshot.albums.length}</strong>
-              <small>专题影集 (组)</small>
+              <strong>{occupiedMb}</strong>
+              <small>本 App 实占 (MB)</small>
             </div>
             <div className="stat-tile lg-surface">
-              <strong>{totalMb}</strong>
-              <small>无损体积 (MB)</small>
+              <strong style={{ color: 'var(--accent-gold)' }}>{savedMb}</strong>
+              <small>已省空间 (MB)</small>
+            </div>
+          </div>
+
+          <div
+            className="lg-surface"
+            style={{
+              padding: '9px 12px',
+              borderRadius: 14,
+              marginTop: 8,
+              fontSize: '0.73rem',
+              lineHeight: 1.55,
+              color: 'var(--text-secondary)',
+              display: 'flex',
+              alignItems: 'flex-start',
+              gap: 8,
+            }}
+          >
+            <HardDrive size={15} color="var(--accent-gold)" style={{ flexShrink: 0, marginTop: 2 }} />
+            <div>
+              <div>
+                本地副本 <strong>{storageStats.localCopyCount}</strong> 幅 · 相册引用{' '}
+                <strong>{storageStats.uriRefCount}</strong> 幅
+                {storageStats.savedBytes > 0 ? `（已为手机节省约 ${savedMb} MB）` : ''}
+              </div>
+              <div style={{ color: 'var(--text-muted)', marginTop: 2 }}>
+                新入馆照片默认仅存轻量缩略图并按需读取系统相册原图；单张作品可在大图「详情」中私密锁存为本地副本。
+              </div>
             </div>
           </div>
 
@@ -188,7 +180,15 @@ export function SettingsBackupModal({
             </div>
 
             <div className="row-between">
-              <span style={{ fontSize: '0.8rem', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+              <span
+                style={{
+                  fontSize: '0.8rem',
+                  fontWeight: 600,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 4,
+                }}
+              >
                 <Vibrate size={14} /> 震动反馈
               </span>
               <div className="row" style={{ gap: 5 }}>
@@ -343,64 +343,36 @@ export function SettingsBackupModal({
             </div>
           </div>
 
-          <span className="field-label">一键本地无损备份包 / OPPO 换机迁移</span>
-          <div className="lg-surface" style={{ padding: 13, borderRadius: 18 }}>
-            <div className="row" style={{ marginBottom: 10, fontSize: '0.74rem', color: 'var(--text-secondary)' }}>
-              <ShieldCheck size={16} color="var(--accent-gold)" />
-              <span>
-                零压缩二进制直存，将全部 100% 原图、实况视频流、影集、足迹与 3D 背面排版打包为单一 .zip 文件。
-              </span>
-            </div>
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              <button
-                type="button"
-                className="btn-primary"
-                style={{ width: '100%' }}
-                disabled={progress !== null}
-                onClick={() => void handleExportBackup()}
+          {/* ==================== IN-APP VERSION & UPDATE CHECK ==================== */}
+          {onCheckUpdate && (
+            <>
+              <span className="field-label">应用版本与在线更新</span>
+              <div
+                className="row-between lg-surface"
+                style={{ padding: '10px 13px', borderRadius: 16, marginBottom: 4 }}
               >
-                <HardDriveDownload size={16} /> 导出无损备份包 (.zip)
-              </button>
-
-              <div className="row" style={{ width: '100%' }}>
-                <select
-                  aria-label="恢复模式"
-                  className="glass-select"
-                  style={{ width: 'auto', flex: '0 0 auto', padding: '7px 10px', fontSize: '0.75rem' }}
-                  value={restoreMode}
-                  onChange={(e) => setRestoreMode(e.target.value as 'merge' | 'replace')}
-                >
-                  <option value="merge">合并恢复</option>
-                  <option value="replace">完整覆盖恢复</option>
-                </select>
-
+                <div>
+                  <div style={{ fontSize: '0.82rem', fontWeight: 600 }}>流光影集 v{currentVersion}</div>
+                  <div style={{ fontSize: '0.69rem', color: 'var(--text-muted)' }}>
+                    自动检查 GitHub Releases 签名包，支持覆盖安装
+                  </div>
+                </div>
                 <button
                   type="button"
-                  className="lg-pill lg-surface"
-                  style={{ flex: 1 }}
-                  disabled={progress !== null}
-                  onClick={() => restoreInputRef.current?.click()}
+                  className="lg-pill lg-pill-gold"
+                  style={{ padding: '6px 11px', fontSize: '0.73rem' }}
+                  disabled={checkingUpdate}
+                  onClick={() => {
+                    void triggerLightHaptic();
+                    onCheckUpdate();
+                  }}
                 >
-                  <ArchiveRestore size={15} /> 选择备份包恢复
+                  <RefreshCw size={12} />
+                  <span>{checkingUpdate ? '检查中...' : '检查更新'}</span>
                 </button>
               </div>
-            </div>
-
-            <input
-              ref={restoreInputRef}
-              type="file"
-              accept=".zip,application/zip"
-              style={{ display: 'none' }}
-              onChange={(e) => void handleRestoreFile(e.target.files?.[0])}
-            />
-
-            {progress !== null && (
-              <div className="progress-track">
-                <div className="progress-fill" style={{ width: `${progress}%` }} />
-              </div>
-            )}
-          </div>
+            </>
+          )}
         </div>
       </div>
     </div>

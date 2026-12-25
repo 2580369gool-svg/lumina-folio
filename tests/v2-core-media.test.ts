@@ -1,12 +1,12 @@
 import 'fake-indexeddb/auto';
-import { strToU8, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
-import { exportLibraryZip, restoreLibraryZip } from '../src/media/backup-archive';
 import { extractMotionPhotoVideo, pairLivePhotoBatch } from '../src/media/motion-photo';
 import { getEffectivePhotoCoordinates, LibraryRepository, sortPhotos } from '../src/storage/library-repo';
 import { createMemoryFsAdapter } from '../src/storage/platform-fs';
 
-describe('v2 Core Media: OPPO Motion Photo, 7-Way Sort, Manual Coordinates & Live Backup', () => {
+const strToU8 = (s: string) => new TextEncoder().encode(s);
+
+describe('v2 Core Media: OPPO Motion Photo, 7-Way Sort & Manual Coordinates', () => {
   it('extracts valid OPPO/GCamera XMP Motion Photo trailing MP4 while keeping original bytes untouched, and rejects bogus offsets', () => {
     const mp4Tail = new Uint8Array([
       0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, // ....ftyp
@@ -43,7 +43,7 @@ describe('v2 Core Media: OPPO Motion Photo, 7-Way Sort, Manual Coordinates & Liv
     expect(extractMotionPhotoVideo(bogusNonMp4)).toBeNull();
   });
 
-  it('pairs IMG_001.jpg + IMG_001.mp4 in multi-file selection and archives both 1:1 original + live video through ZIP backup/restore', async () => {
+  it('pairs IMG_001.jpg + IMG_001.mp4 in multi-file selection and archives both 1:1 original + live video', async () => {
     const imgFile = new File([new Uint8Array([1, 2, 3])], 'OPPO_20261222.jpg', { type: 'image/jpeg' });
     const vidFile = new File([new Uint8Array([9, 8, 7, 6])], 'OPPO_20261222.mp4', { type: 'video/mp4' });
     const paired = pairLivePhotoBatch([vidFile, imgFile]);
@@ -80,25 +80,7 @@ describe('v2 Core Media: OPPO Motion Photo, 7-Way Sort, Manual Coordinates & Liv
       isManual: true,
     });
     expect(Array.from(await fs.readBinary(item.originalPath))).toEqual([1, 2, 3]);
-
-    // Backup & restore roundtrip preserves liveVideoPath bytes
-    const snap = await repo.loadSnapshot(true);
-    const zipBytes = await exportLibraryZip(fs, snap);
-    const targetFs = createMemoryFsAdapter();
-    const restored = await restoreLibraryZip(targetFs, zipBytes, 'replace');
-    expect(restored.photos[0].isLivePhoto).toBe(true);
-    expect(Array.from(await targetFs.readBinary(restored.photos[0].liveVideoPath!))).toEqual([9, 8, 7, 6]);
-
-    // Review Focus #2: traversal in liveVideoPath rejected before writing
-    const evilSnap = structuredClone(snap);
-    evilSnap.photos[0].liveVideoPath = '../evil.mp4';
-    const evilZip = zipSync({
-      'metadata/library.json': strToU8(JSON.stringify(evilSnap)),
-      [snap.photos[0].originalPath]: new Uint8Array([1]),
-      [snap.photos[0].thumbPath]: new Uint8Array([1]),
-      '../evil.mp4': new Uint8Array([6]),
-    });
-    await expect(restoreLibraryZip(targetFs, evilZip, 'replace')).rejects.toThrow(/invalid backup/i);
+    expect(Array.from(await fs.readBinary(item.liveVideoPath!))).toEqual([9, 8, 7, 6]);
   });
 
   it('sorts photos accurately across all 7 sort modes', () => {

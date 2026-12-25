@@ -1,3 +1,5 @@
+export type PhotoStorageMode = 'local_copy' | 'uri_ref';
+
 export type FramingMode = 'borderless' | 'crystal' | 'museum' | 'polaroid';
 
 export type GalleryViewMode = 'masonry' | 'deck3d' | 'contactSheet';
@@ -89,6 +91,11 @@ export interface PhotoItem {
   liveMimeType?: string;
   manualLocation?: ManualLocation;
   isSample?: boolean;
+  storageMode?: PhotoStorageMode;
+  sourceUri?: string;
+  liveSourceUri?: string;
+  originalMissing?: boolean;
+  thumbByteSize?: number;
 }
 
 export interface Album {
@@ -169,6 +176,26 @@ export interface NativeCopiedPhotoInput {
   byteSize: number;
   originalPath: string;
   liveVideoPath?: string;
+  liveMimeType?: string;
+  albumIds?: string[];
+  initialNote?: Partial<BackSideNote>;
+}
+
+export interface UriRefPhotoInput {
+  photoId: string;
+  sourceUri: string;
+  fileName: string;
+  mimeType: string;
+  byteSize: number;
+  width: number;
+  height: number;
+  thumbPath: string;
+  thumbByteSize: number;
+  exif: ExifMeta;
+  palette: [string, string, string];
+  capturedAt?: number;
+  isLivePhoto?: boolean;
+  liveSourceUri?: string;
   liveMimeType?: string;
   albumIds?: string[];
   initialNote?: Partial<BackSideNote>;

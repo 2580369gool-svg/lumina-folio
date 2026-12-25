@@ -41,8 +41,8 @@ const makeGpsPhoto = (id: string, lat?: number, lng?: number): PhotoItem =>
     },
   }) as PhotoItem;
 
-describe('v2 Footprint Map (Option A: Online Street Tiles + Offline Vector Fallback + Manual Tagging)', () => {
-  it('clusters nearby GPS photos accurately and renders offline vector fallback pins cleanly', () => {
+describe('v2 Footprint Map (AutoNavi Street Tiles + Manual Tagging)', () => {
+  it('clusters nearby GPS photos accurately, hides removed map modes, and supports quick-city tagging', () => {
     const p1 = makeGpsPhoto('1', 30.6586, 104.0648);
     const p2 = makeGpsPhoto('2', 30.6591, 104.0652);
     const p3 = makeGpsPhoto('3', 39.9042, 116.4074);
@@ -68,9 +68,14 @@ describe('v2 Footprint Map (Option A: Online Street Tiles + Offline Vector Fallb
 
     expect(screen.getByText(/3 幅已定位/)).toBeTruthy();
     expect(screen.getByText(/正在为 NO.004 标注拍摄足迹/)).toBeTruthy();
+    expect(screen.queryByText('极简底图')).toBeNull();
+    expect(screen.queryByText('离线底图')).toBeNull();
 
-    const svgMap = screen.getByTestId('offline-footprint-svg');
-    fireEvent.click(svgMap, { clientX: 180, clientY: 140 });
-    expect(onAssignLocation).toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '成都' }));
+    expect(onAssignLocation).toHaveBeenCalledWith('4', {
+      latitude: 30.6586,
+      longitude: 104.0648,
+      label: '成都',
+    });
   });
 });

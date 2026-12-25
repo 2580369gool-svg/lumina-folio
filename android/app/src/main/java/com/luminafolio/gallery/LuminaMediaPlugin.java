@@ -4,20 +4,29 @@ import android.Manifest;
 import android.app.Activity;
 import android.content.ContentResolver;
 import android.content.ContentUris;
+import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.content.res.AssetFileDescriptor;
 import android.database.Cursor;
 import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Color;
+import android.graphics.Matrix;
+import android.media.ExifInterface;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Environment;
 import android.provider.MediaStore;
 import android.provider.Settings;
 import android.util.Base64;
 import android.util.Size;
 import android.view.Window;
 import androidx.activity.result.ActivityResult;
+import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 import androidx.core.content.FileProvider;
 import androidx.core.view.WindowCompat;
@@ -35,7 +44,12 @@ import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.text.SimpleDateFormat;
+import java.util.Date;
 import java.util.LinkedHashSet;
+import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -76,12 +90,24 @@ import java.util.concurrent.Executors;
     }
 )
 public class LuminaMediaPlugin extends Plugin {
+    private static final String PREFS_NAME = "lumina_perm_prefs";
     private final ExecutorService ioPool = Executors.newFixedThreadPool(2);
+
+    private SharedPreferences permPrefs() {
+        return getContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+    }
 
     private JSObject buildPermStatus() {
         Context ctx = getContext();
+        Activity act = getActivity();
+        SharedPreferences prefs = permPrefs();
         boolean hasFullImages;
         boolean hasSelectedOnly = false;
+        String primaryPhotoPerm =
+            Build.VERSION.SDK_INT >= 33
+                ? "android.permission.READ_MEDIA_IMAGES"
+                : Manifest.permission.READ_EXTERNAL_STORAGE;
+
         if (Build.VERSION.SDK_INT >= 33) {
             hasFullImages =
                 ContextCompat.checkSelfPermission(ctx, "android.permission.READ_MEDIA_IMAGES") ==
@@ -106,10 +132,25 @@ public class LuminaMediaPlugin extends Plugin {
             ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) ==
             PackageManager.PERMISSION_GRANTED;
 
+        boolean photosDenied = !hasFullImages && !hasSelectedOnly;
+        boolean photosPermDenied =
+            photosDenied &&
+            prefs.getBoolean("asked_photos", false) &&
+            act != null &&
+            !ActivityCompat.shouldShowRequestPermissionRationale(act, primaryPhotoPerm);
+
+        boolean cameraPermDenied =
+            !hasCamera &&
+            prefs.getBoolean("asked_camera", false) &&
+            act != null &&
+            !ActivityCompat.shouldShowRequestPermissionRationale(act, Manifest.permission.CAMERA);
+
         JSObject ret = new JSObject();
         ret.put("photos", hasFullImages ? "all" : (hasSelectedOnly ? "limited" : "denied"));
         ret.put("mediaLocation", hasMediaLoc);
         ret.put("camera", hasCamera);
+        ret.put("photosPermanentlyDenied", photosPermDenied);
+        ret.put("cameraPermanentlyDenied", cameraPermDenied);
         ret.put("isNative", true);
         return ret;
     }
@@ -122,12 +163,16 @@ public class LuminaMediaPlugin extends Plugin {
     @PluginMethod
     public void requestAppPermissions(PluginCall call) {
         String scope = call.getString("scope", "all");
+        SharedPreferences.Editor ed = permPrefs().edit();
         if ("camera".equals(scope)) {
+            ed.putBoolean("asked_camera", true).apply();
             requestPermissionForAlias("camera", call, "onPermResult");
         } else if ("photos".equals(scope)) {
+            ed.putBoolean("asked_photos", true).apply();
             String alias = Build.VERSION.SDK_INT >= 33 ? "photos" : "photosLegacy";
             requestPermissionForAlias(alias, call, "onPermResult");
         } else {
+            ed.putBoolean("asked_photos", true).putBoolean("asked_camera", true).apply();
             if (Build.VERSION.SDK_INT >= 33) {
                 requestPermissionForAlias("all", call, "onPermResult");
             } else {
@@ -411,12 +456,623 @@ public class LuminaMediaPlugin extends Plugin {
         launchCameraCapture(call);
     }
 
+    private Uri resolveReadableSourceUri(Context ctx, String uriStr) {
+        Uri sourceUri = Uri.parse(uriStr);
+        if (!"content".equals(sourceUri.getScheme())) {
+            throw new IllegalArgumentException("Invalid URI scheme: only content:// URIs are permitted");
+        }
+        try {
+            ctx.getContentResolver().takePersistableUriPermission(
+                sourceUri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION
+            );
+        } catch (Exception ignored) {
+            // MediaStore URIs rely on READ_MEDIA_IMAGES rather than SAF persistable grants
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            boolean hasLoc =
+                ContextCompat.checkSelfPermission(ctx, "android.permission.ACCESS_MEDIA_LOCATION") ==
+                PackageManager.PERMISSION_GRANTED;
+            if (hasLoc) {
+                try {
+                    return MediaStore.setRequireOriginal(sourceUri);
+                } catch (Exception ignored) {
+                    return sourceUri;
+                }
+            }
+        }
+        return sourceUri;
+    }
+
+    private static Double parseRationalOrDouble(String raw) {
+        if (raw == null || raw.trim().isEmpty()) return null;
+        String s = raw.trim();
+        try {
+            if (s.contains("/")) {
+                String[] parts = s.split("/");
+                if (parts.length == 2) {
+                    double num = Double.parseDouble(parts[0].trim());
+                    double den = Double.parseDouble(parts[1].trim());
+                    if (den != 0) return num / den;
+                }
+                return null;
+            }
+            return Double.parseDouble(s);
+        } catch (Exception ex) {
+            return null;
+        }
+    }
+
+    private static String formatExposureFromSeconds(Double sec) {
+        if (sec == null || sec <= 0 || Double.isNaN(sec) || Double.isInfinite(sec)) return null;
+        if (sec >= 1.0) {
+            return String.format(Locale.US, "%.1fs", sec).replace(".0s", "s");
+        }
+        long denom = Math.round(1.0 / sec);
+        if (denom <= 1) return String.format(Locale.US, "%.2fs", sec);
+        return "1/" + denom + "s";
+    }
+
+    private static int findEmbeddedMp4Start(byte[] tail, int validLen) {
+        if (tail == null || validLen < 16) return -1;
+        // Scan for ISO BMFF 'ftyp' box header (size >= 16, size <= remaining)
+        for (int i = 4; i <= validLen - 12; i++) {
+            if (
+                tail[i] == 'f' &&
+                tail[i + 1] == 't' &&
+                tail[i + 2] == 'y' &&
+                tail[i + 3] == 'p'
+            ) {
+                int boxStart = i - 4;
+                long boxSize =
+                    ((tail[boxStart] & 0xFFL) << 24) |
+                    ((tail[boxStart + 1] & 0xFFL) << 16) |
+                    ((tail[boxStart + 2] & 0xFFL) << 8) |
+                    (tail[boxStart + 3] & 0xFFL);
+                int remaining = validLen - boxStart;
+                if (boxSize >= 16 && boxSize <= remaining && remaining >= 64 * 1024) {
+                    String brand = new String(tail, i + 4, 4);
+                    if (
+                        brand.startsWith("mp4") ||
+                        brand.startsWith("iso") ||
+                        brand.startsWith("M4V") ||
+                        brand.startsWith("qt") ||
+                        brand.startsWith("avc") ||
+                        brand.startsWith("3gp")
+                    ) {
+                        return boxStart;
+                    }
+                }
+            }
+        }
+        return -1;
+    }
+
+    private static byte[] readStreamTail(InputStream in, int maxTailBytes, long[] totalBytesOut) throws Exception {
+        byte[] ring = new byte[maxTailBytes];
+        int writePos = 0;
+        long total = 0;
+        byte[] buf = new byte[65536];
+        int read;
+        while ((read = in.read(buf)) != -1) {
+            total += read;
+            int offset = 0;
+            int left = read;
+            if (left >= maxTailBytes) {
+                System.arraycopy(buf, left - maxTailBytes, ring, 0, maxTailBytes);
+                writePos = 0;
+                continue;
+            }
+            while (left > 0) {
+                int space = maxTailBytes - writePos;
+                int toCopy = Math.min(space, left);
+                System.arraycopy(buf, offset, ring, writePos, toCopy);
+                writePos = (writePos + toCopy) % maxTailBytes;
+                offset += toCopy;
+                left -= toCopy;
+            }
+        }
+        totalBytesOut[0] = total;
+        int actualLen = (int) Math.min(total, maxTailBytes);
+        byte[] out = new byte[actualLen];
+        if (total <= maxTailBytes) {
+            System.arraycopy(ring, 0, out, 0, actualLen);
+        } else {
+            int firstPart = maxTailBytes - writePos;
+            System.arraycopy(ring, writePos, out, 0, firstPart);
+            System.arraycopy(ring, 0, out, firstPart, writePos);
+        }
+        return out;
+    }
+
+    private static Bitmap applyExifOrientation(Bitmap bmp, int orientation) {
+        Matrix m = new Matrix();
+        switch (orientation) {
+            case ExifInterface.ORIENTATION_ROTATE_90:
+                m.postRotate(90);
+                break;
+            case ExifInterface.ORIENTATION_ROTATE_180:
+                m.postRotate(180);
+                break;
+            case ExifInterface.ORIENTATION_ROTATE_270:
+                m.postRotate(270);
+                break;
+            case ExifInterface.ORIENTATION_FLIP_HORIZONTAL:
+                m.postScale(-1, 1);
+                break;
+            case ExifInterface.ORIENTATION_FLIP_VERTICAL:
+                m.postScale(1, -1);
+                break;
+            default:
+                return bmp;
+        }
+        Bitmap rotated = Bitmap.createBitmap(bmp, 0, 0, bmp.getWidth(), bmp.getHeight(), m, true);
+        if (rotated != bmp) bmp.recycle();
+        return rotated;
+    }
+
+    private static JSArray extractThreePaletteHex(Bitmap bmp) {
+        JSArray arr = new JSArray();
+        try {
+            Bitmap tiny = Bitmap.createScaledBitmap(bmp, 16, 16, true);
+            long rSum = 0, gSum = 0, bSum = 0;
+            int cnt = 0;
+            int bestSatR = 217, bestSatG = 119, bestSatB = 6;
+            float bestSat = -1f;
+            int secR = 3, secG = 105, secB = 161;
+            float secScore = -1f;
+            float[] hsv = new float[3];
+            for (int y = 0; y < tiny.getHeight(); y++) {
+                for (int x = 0; x < tiny.getWidth(); x++) {
+                    int px = tiny.getPixel(x, y);
+                    int r = Color.red(px);
+                    int g = Color.green(px);
+                    int b = Color.blue(px);
+                    rSum += r;
+                    gSum += g;
+                    bSum += b;
+                    cnt++;
+                    Color.RGBToHSV(r, g, b, hsv);
+                    float score = hsv[1] * (1f - Math.abs(hsv[2] - 0.55f));
+                    if (score > bestSat) {
+                        bestSat = score;
+                        bestSatR = r;
+                        bestSatG = g;
+                        bestSatB = b;
+                    } else if (score > secScore && Math.abs(r - bestSatR) + Math.abs(g - bestSatG) + Math.abs(b - bestSatB) > 90) {
+                        secScore = score;
+                        secR = r;
+                        secG = g;
+                        secB = b;
+                    }
+                }
+            }
+            tiny.recycle();
+            int avgR = cnt > 0 ? (int) (rSum / cnt) : 49;
+            int avgG = cnt > 0 ? (int) (gSum / cnt) : 46;
+            int avgB = cnt > 0 ? (int) (bSum / cnt) : 129;
+            arr.put(String.format(Locale.US, "#%02x%02x%02x", bestSatR, bestSatG, bestSatB));
+            arr.put(String.format(Locale.US, "#%02x%02x%02x", secR, secG, secB));
+            arr.put(String.format(Locale.US, "#%02x%02x%02x", avgR, avgG, avgB));
+        } catch (Exception ignored) {
+            arr.put("#d97706");
+            arr.put("#0369a1");
+            arr.put("#312e81");
+        }
+        return arr;
+    }
+
+    private int purgeCacheSubdir(Context ctx, String subDirName) {
+        File dir = new File(ctx.getCacheDir(), subDirName);
+        if (!dir.exists() || !dir.isDirectory()) return 0;
+        File[] files = dir.listFiles();
+        if (files == null) return 0;
+        int deleted = 0;
+        for (File f : files) {
+            if (f != null && f.isFile() && f.delete()) deleted++;
+        }
+        return deleted;
+    }
+
+    @PluginMethod
+    public void inspectUriForReference(PluginCall call) {
+        String uriStr = call.getString("contentUri", "");
+        String photoId = call.getString("photoId", "");
+        if (uriStr == null || uriStr.isEmpty() || photoId == null || photoId.isEmpty()) {
+            call.reject("Missing contentUri or photoId");
+            return;
+        }
+        String safeId = photoId.replaceAll("[^a-zA-Z0-9_-]", "");
+        if (safeId.isEmpty()) safeId = "photo_" + System.currentTimeMillis();
+        final String thumbRelPath = "thumbs/" + safeId + ".jpg";
+
+        ioPool.execute(() -> {
+            File thumbFile = null;
+            try {
+                Context ctx = getContext();
+                ContentResolver resolver = ctx.getContentResolver();
+                Uri sourceUri = resolveReadableSourceUri(ctx, uriStr);
+
+                // 1. Measure original byte size
+                long byteSize = 0;
+                try (AssetFileDescriptor afd = resolver.openAssetFileDescriptor(sourceUri, "r")) {
+                    if (afd != null && afd.getLength() > 0) {
+                        byteSize = afd.getLength();
+                    }
+                } catch (Exception ignored) {
+                    // Will compute during stream fallback if needed
+                }
+
+                // 2. Read EXIF + WGS-84 GPS directly from original stream without copying original
+                JSObject exifObj = new JSObject();
+                int orientation = ExifInterface.ORIENTATION_NORMAL;
+                long capturedAt = 0;
+                try (InputStream exifIn = resolver.openInputStream(sourceUri)) {
+                    if (exifIn != null) {
+                        ExifInterface exif = new ExifInterface(exifIn);
+                        orientation = exif.getAttributeInt(
+                            ExifInterface.TAG_ORIENTATION,
+                            ExifInterface.ORIENTATION_NORMAL
+                        );
+                        exifObj.put("orientation", orientation);
+                        String make = exif.getAttribute(ExifInterface.TAG_MAKE);
+                        if (make != null && !make.trim().isEmpty()) exifObj.put("make", make.trim());
+                        String model = exif.getAttribute(ExifInterface.TAG_MODEL);
+                        if (model != null && !model.trim().isEmpty()) exifObj.put("model", model.trim());
+                        String lens = exif.getAttribute(ExifInterface.TAG_LENS_MODEL);
+                        if (lens != null && !lens.trim().isEmpty()) exifObj.put("lensModel", lens.trim());
+                        Double focal = parseRationalOrDouble(exif.getAttribute(ExifInterface.TAG_FOCAL_LENGTH));
+                        if (focal != null && focal > 0) {
+                            exifObj.put("focalLength", Math.round(focal * 10.0) / 10.0);
+                        }
+                        int eq35 = exif.getAttributeInt(ExifInterface.TAG_FOCAL_LENGTH_IN_35MM_FILM, 0);
+                        if (eq35 > 0) exifObj.put("focalLengthEquivalent", eq35);
+                        Double fNum = parseRationalOrDouble(exif.getAttribute(ExifInterface.TAG_F_NUMBER));
+                        if (fNum == null) {
+                            fNum = parseRationalOrDouble(exif.getAttribute(ExifInterface.TAG_APERTURE_VALUE));
+                        }
+                        if (fNum != null && fNum > 0) {
+                            exifObj.put("fNumber", Math.round(fNum * 10.0) / 10.0);
+                        }
+                        Double expSec = parseRationalOrDouble(exif.getAttribute(ExifInterface.TAG_EXPOSURE_TIME));
+                        String expFmt = formatExposureFromSeconds(expSec);
+                        if (expFmt != null) exifObj.put("exposureTime", expFmt);
+
+                        String isoStr = exif.getAttribute(ExifInterface.TAG_PHOTOGRAPHIC_SENSITIVITY);
+                        if (isoStr == null || isoStr.isEmpty()) {
+                            isoStr = exif.getAttribute(ExifInterface.TAG_ISO_SPEED_RATINGS);
+                        }
+                        if (isoStr != null && !isoStr.isEmpty()) {
+                            try {
+                                int isoVal = Integer.parseInt(isoStr.split("[,\\s]+")[0].trim());
+                                if (isoVal > 0) exifObj.put("iso", isoVal);
+                            } catch (Exception ignored) {
+                                // ignore malformed iso
+                            }
+                        }
+
+                        Double ev = parseRationalOrDouble(exif.getAttribute(ExifInterface.TAG_EXPOSURE_BIAS_VALUE));
+                        if (ev != null) exifObj.put("exposureBias", Math.round(ev * 100.0) / 100.0);
+
+                        String sw = exif.getAttribute(ExifInterface.TAG_SOFTWARE);
+                        if (sw != null && !sw.trim().isEmpty()) exifObj.put("software", sw.trim());
+
+                        float[] latLong = new float[2];
+                        if (exif.getLatLong(latLong)) {
+                            exifObj.put("latitude", Math.round(latLong[0] * 1_000_000.0) / 1_000_000.0);
+                            exifObj.put("longitude", Math.round(latLong[1] * 1_000_000.0) / 1_000_000.0);
+                        }
+
+                        String dtRaw = exif.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL);
+                        if (dtRaw == null || dtRaw.isEmpty()) {
+                            dtRaw = exif.getAttribute(ExifInterface.TAG_DATETIME);
+                        }
+                        if (dtRaw != null && !dtRaw.trim().isEmpty()) {
+                            try {
+                                SimpleDateFormat sdf = new SimpleDateFormat("yyyy:MM:dd HH:mm:ss", Locale.US);
+                                Date parsed = sdf.parse(dtRaw.trim());
+                                if (parsed != null) {
+                                    capturedAt = parsed.getTime();
+                                    exifObj.put("capturedAt", capturedAt);
+                                }
+                            } catch (Exception ignored) {
+                                // ignore date parse error
+                            }
+                        }
+                    }
+                } catch (Exception ignored) {
+                    // Proceed with thumbnail generation even if EXIF absent (e.g. PNG)
+                }
+
+                // 3. Measure full bounds & decode downsampled thumbnail (<= 1280px, ~50-120KB)
+                BitmapFactory.Options bounds = new BitmapFactory.Options();
+                bounds.inJustDecodeBounds = true;
+                try (InputStream bIn = resolver.openInputStream(sourceUri)) {
+                    if (bIn != null) BitmapFactory.decodeStream(bIn, null, bounds);
+                }
+                int rawW = Math.max(1, bounds.outWidth);
+                int rawH = Math.max(1, bounds.outHeight);
+                boolean swapAxes =
+                    orientation == ExifInterface.ORIENTATION_ROTATE_90 ||
+                    orientation == ExifInterface.ORIENTATION_ROTATE_270 ||
+                    orientation == ExifInterface.ORIENTATION_TRANSPOSE ||
+                    orientation == ExifInterface.ORIENTATION_TRANSVERSE;
+                int orientedW = swapAxes ? rawH : rawW;
+                int orientedH = swapAxes ? rawW : rawH;
+
+                int maxEdge = 1280;
+                int sampleSize = 1;
+                int longest = Math.max(rawW, rawH);
+                while (longest / (sampleSize * 2) >= maxEdge) {
+                    sampleSize *= 2;
+                }
+
+                BitmapFactory.Options decodeOpts = new BitmapFactory.Options();
+                decodeOpts.inSampleSize = sampleSize;
+                Bitmap bmp;
+                try (InputStream dIn = resolver.openInputStream(sourceUri)) {
+                    bmp = dIn != null ? BitmapFactory.decodeStream(dIn, null, decodeOpts) : null;
+                }
+                if (bmp == null) {
+                    call.reject("无法解码系统相册图片");
+                    return;
+                }
+
+                bmp = applyExifOrientation(bmp, orientation);
+                int curLongest = Math.max(bmp.getWidth(), bmp.getHeight());
+                if (curLongest > maxEdge) {
+                    float ratio = (float) maxEdge / (float) curLongest;
+                    int tw = Math.max(1, Math.round(bmp.getWidth() * ratio));
+                    int th = Math.max(1, Math.round(bmp.getHeight() * ratio));
+                    Bitmap scaled = Bitmap.createScaledBitmap(bmp, tw, th, true);
+                    if (scaled != bmp) bmp.recycle();
+                    bmp = scaled;
+                }
+
+                JSArray paletteArr = extractThreePaletteHex(bmp);
+
+                thumbFile = new File(ctx.getFilesDir(), thumbRelPath);
+                File parent = thumbFile.getParentFile();
+                if (parent != null && !parent.exists()) parent.mkdirs();
+                try (FileOutputStream out = new FileOutputStream(thumbFile)) {
+                    bmp.compress(Bitmap.CompressFormat.JPEG, 82, out);
+                    out.flush();
+                } finally {
+                    bmp.recycle();
+                }
+
+                // 4. Lightweight tail scan (max 6MB ring buffer) to detect embedded Motion Photo MP4
+                boolean isLivePhoto = false;
+                try (InputStream liveIn = resolver.openInputStream(sourceUri)) {
+                    if (liveIn != null) {
+                        long[] streamedLen = new long[1];
+                        byte[] tail = readStreamTail(liveIn, 6 * 1024 * 1024, streamedLen);
+                        if (byteSize <= 0 && streamedLen[0] > 0) {
+                            byteSize = streamedLen[0];
+                        }
+                        isLivePhoto = findEmbeddedMp4Start(tail, tail.length) >= 0;
+                    }
+                } catch (Exception ignored) {
+                    isLivePhoto = false;
+                }
+
+                JSObject res = new JSObject();
+                res.put("thumbPath", thumbRelPath);
+                res.put("thumbByteSize", thumbFile.length());
+                res.put("byteSize", byteSize);
+                res.put("width", orientedW);
+                res.put("height", orientedH);
+                res.put("exif", exifObj);
+                res.put("palette", paletteArr);
+                res.put("isLivePhoto", isLivePhoto);
+                if (capturedAt > 0) res.put("capturedAt", capturedAt);
+                call.resolve(res);
+            } catch (Exception ex) {
+                if (thumbFile != null && thumbFile.exists()) {
+                    thumbFile.delete();
+                }
+                call.reject("inspectUriForReference failed: " + ex.getMessage());
+            }
+        });
+    }
+
+    @PluginMethod
+    public void resolveUriForViewer(PluginCall call) {
+        String uriStr = call.getString("contentUri", "");
+        String photoId = call.getString("photoId", "view");
+        String ext = call.getString("ext", "jpg");
+        if (uriStr == null || uriStr.isEmpty()) {
+            JSObject missing = new JSObject();
+            missing.put("missing", true);
+            call.resolve(missing);
+            return;
+        }
+        String safeId = photoId.replaceAll("[^a-zA-Z0-9_-]", "");
+        String safeExt = ext.replaceAll("[^a-zA-Z0-9]", "");
+        if (safeId.isEmpty()) safeId = "view_" + System.currentTimeMillis();
+        if (safeExt.isEmpty()) safeExt = "jpg";
+
+        ioPool.execute(() -> {
+            File tmpFile = null;
+            try {
+                Context ctx = getContext();
+                ContentResolver resolver = ctx.getContentResolver();
+                Uri sourceUri = resolveReadableSourceUri(ctx, uriStr);
+
+                // Quick accessibility check first
+                try (AssetFileDescriptor afd = resolver.openAssetFileDescriptor(sourceUri, "r")) {
+                    if (afd == null) {
+                        JSObject missing = new JSObject();
+                        missing.put("missing", true);
+                        call.resolve(missing);
+                        return;
+                    }
+                }
+
+                // Keep at most 1 temporary viewer file in cacheDir/viewer_tmp
+                purgeCacheSubdir(ctx, "viewer_tmp");
+                File tmpDir = new File(ctx.getCacheDir(), "viewer_tmp");
+                if (!tmpDir.exists()) tmpDir.mkdirs();
+                tmpFile = new File(tmpDir, safeId + "_" + System.currentTimeMillis() + "." + safeExt);
+
+                long written = 0;
+                try (
+                    InputStream in = resolver.openInputStream(sourceUri);
+                    FileOutputStream out = new FileOutputStream(tmpFile)
+                ) {
+                    if (in == null) {
+                        JSObject missing = new JSObject();
+                        missing.put("missing", true);
+                        call.resolve(missing);
+                        return;
+                    }
+                    byte[] buf = new byte[65536];
+                    int read;
+                    while ((read = in.read(buf)) != -1) {
+                        out.write(buf, 0, read);
+                        written += read;
+                    }
+                    out.flush();
+                }
+
+                if (written <= 0) {
+                    tmpFile.delete();
+                    JSObject missing = new JSObject();
+                    missing.put("missing", true);
+                    call.resolve(missing);
+                    return;
+                }
+
+                JSObject res = new JSObject();
+                res.put("missing", false);
+                res.put("fileUri", Uri.fromFile(tmpFile).toString());
+                res.put("byteSize", written);
+                call.resolve(res);
+            } catch (Exception ex) {
+                if (tmpFile != null && tmpFile.exists()) tmpFile.delete();
+                JSObject missing = new JSObject();
+                missing.put("missing", true);
+                missing.put("reason", ex.getMessage());
+                call.resolve(missing);
+            }
+        });
+    }
+
+    @PluginMethod
+    public void extractLiveVideoToTempCache(PluginCall call) {
+        String uriStr = call.getString("contentUri", "");
+        String photoId = call.getString("photoId", "live");
+        if (uriStr == null || uriStr.isEmpty()) {
+            JSObject notFound = new JSObject();
+            notFound.put("found", false);
+            call.resolve(notFound);
+            return;
+        }
+        String safeId = photoId.replaceAll("[^a-zA-Z0-9_-]", "");
+        if (safeId.isEmpty()) safeId = "live_" + System.currentTimeMillis();
+
+        ioPool.execute(() -> {
+            File outFile = null;
+            try {
+                Context ctx = getContext();
+                ContentResolver resolver = ctx.getContentResolver();
+                Uri sourceUri = resolveReadableSourceUri(ctx, uriStr);
+
+                byte[] tail;
+                try (InputStream in = resolver.openInputStream(sourceUri)) {
+                    if (in == null) {
+                        JSObject res = new JSObject();
+                        res.put("found", false);
+                        call.resolve(res);
+                        return;
+                    }
+                    long[] streamedLen = new long[1];
+                    tail = readStreamTail(in, 8 * 1024 * 1024, streamedLen);
+                }
+
+                int start = findEmbeddedMp4Start(tail, tail.length);
+                if (start < 0) {
+                    JSObject res = new JSObject();
+                    res.put("found", false);
+                    call.resolve(res);
+                    return;
+                }
+
+                purgeCacheSubdir(ctx, "live_tmp");
+                File tmpDir = new File(ctx.getCacheDir(), "live_tmp");
+                if (!tmpDir.exists()) tmpDir.mkdirs();
+                outFile = new File(tmpDir, safeId + "_" + System.currentTimeMillis() + ".mp4");
+                try (FileOutputStream out = new FileOutputStream(outFile)) {
+                    out.write(tail, start, tail.length - start);
+                    out.flush();
+                }
+
+                JSObject res = new JSObject();
+                res.put("found", true);
+                res.put("fileUri", Uri.fromFile(outFile).toString());
+                call.resolve(res);
+            } catch (Exception ex) {
+                if (outFile != null && outFile.exists()) outFile.delete();
+                JSObject res = new JSObject();
+                res.put("found", false);
+                res.put("reason", ex.getMessage());
+                call.resolve(res);
+            }
+        });
+    }
+
+    @PluginMethod
+    public void cleanupTempViewerCache(PluginCall call) {
+        ioPool.execute(() -> {
+            Context ctx = getContext();
+            int deleted = purgeCacheSubdir(ctx, "viewer_tmp") + purgeCacheSubdir(ctx, "live_tmp");
+            JSObject res = new JSObject();
+            res.put("deletedCount", deleted);
+            call.resolve(res);
+        });
+    }
+
     private void launchCameraCapture(PluginCall call) {
         try {
             Context ctx = getContext();
             String rawId = call.getString("photoId", "photo_" + System.currentTimeMillis());
             String safeId = rawId.replaceAll("[^a-zA-Z0-9_-]", "");
             if (safeId.isEmpty()) safeId = "photo_" + System.currentTimeMillis();
+            String fileName = "Lumina_" + System.currentTimeMillis() + ".jpg";
+
+            // Prefer writing full-res capture straight into system gallery DCIM/LuminaFolio for uri_ref mode
+            Uri mediaStoreUri = null;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                try {
+                    ContentValues values = new ContentValues();
+                    values.put(MediaStore.Images.Media.DISPLAY_NAME, fileName);
+                    values.put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg");
+                    values.put(
+                        MediaStore.Images.Media.RELATIVE_PATH,
+                        Environment.DIRECTORY_DCIM + "/LuminaFolio"
+                    );
+                    mediaStoreUri = ctx
+                        .getContentResolver()
+                        .insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
+                } catch (Exception ignored) {
+                    mediaStoreUri = null;
+                }
+            }
+
+            if (mediaStoreUri != null) {
+                Intent intent = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
+                intent.putExtra(MediaStore.EXTRA_OUTPUT, mediaStoreUri);
+                intent.addFlags(
+                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION
+                );
+                call.getData().put("_targetSourceUri", mediaStoreUri.toString());
+                call.getData().put("_targetFileName", fileName);
+                call.getData().put("_targetPhotoId", safeId);
+                startActivityForResult(call, intent, "onCameraActivityResult");
+                return;
+            }
+
+            // Fallback to private local copy if MediaStore insert unavailable
             String relPath = "originals/" + safeId + ".jpg";
             File outFile = new File(ctx.getFilesDir(), relPath);
             File parent = outFile.getParentFile();
@@ -437,6 +1093,7 @@ public class LuminaMediaPlugin extends Plugin {
             );
 
             call.getData().put("_targetRelPath", relPath);
+            call.getData().put("_targetFileName", fileName);
             call.getData().put("_targetPhotoId", safeId);
             startActivityForResult(call, intent, "onCameraActivityResult");
         } catch (Exception ex) {
@@ -447,8 +1104,44 @@ public class LuminaMediaPlugin extends Plugin {
     @ActivityCallback
     private void onCameraActivityResult(PluginCall call, ActivityResult result) {
         if (call == null) return;
+        String sourceUriStr = call.getString("_targetSourceUri", "");
         String relPath = call.getString("_targetRelPath", "");
+        String fileName = call.getString("_targetFileName", "OPPO_CAM_" + System.currentTimeMillis() + ".jpg");
         String photoId = call.getString("_targetPhotoId", "");
+
+        if (sourceUriStr != null && !sourceUriStr.isEmpty() && photoId != null && !photoId.isEmpty()) {
+            Uri uri = Uri.parse(sourceUriStr);
+            long size = 0;
+            if (result.getResultCode() == Activity.RESULT_OK) {
+                try (AssetFileDescriptor afd = getContext().getContentResolver().openAssetFileDescriptor(uri, "r")) {
+                    if (afd != null) size = afd.getLength();
+                } catch (Exception ignored) {
+                    size = 0;
+                }
+            }
+            if (result.getResultCode() == Activity.RESULT_OK && size > 0) {
+                JSObject res = new JSObject();
+                res.put("cancelled", false);
+                res.put("storageMode", "uri_ref");
+                res.put("photoId", photoId);
+                res.put("sourceUri", sourceUriStr);
+                res.put("fileName", fileName);
+                res.put("mimeType", "image/jpeg");
+                res.put("byteSize", size);
+                call.resolve(res);
+            } else {
+                try {
+                    getContext().getContentResolver().delete(uri, null, null);
+                } catch (Exception ignored) {
+                    // ignore cleanup failure
+                }
+                JSObject res = new JSObject();
+                res.put("cancelled", true);
+                call.resolve(res);
+            }
+            return;
+        }
+
         if (relPath == null || relPath.isEmpty() || photoId == null || photoId.isEmpty()) {
             JSObject res = new JSObject();
             res.put("cancelled", true);
@@ -460,20 +1153,233 @@ public class LuminaMediaPlugin extends Plugin {
         if (result.getResultCode() == Activity.RESULT_OK && outFile.isFile() && outFile.length() > 0) {
             JSObject res = new JSObject();
             res.put("cancelled", false);
+            res.put("storageMode", "local_copy");
             res.put("photoId", photoId);
             res.put("originalPath", relPath);
-            res.put("fileName", "OPPO_CAM_" + System.currentTimeMillis() + ".jpg");
+            res.put("fileName", fileName);
             res.put("mimeType", "image/jpeg");
             res.put("byteSize", outFile.length());
             call.resolve(res);
         } else {
             if (outFile.exists()) {
-                // Clean up zero-byte placeholder if user cancelled camera
                 outFile.delete();
             }
             JSObject res = new JSObject();
             res.put("cancelled", true);
             call.resolve(res);
         }
+    }
+
+    @PluginMethod
+    public void getAppVersion(PluginCall call) {
+        try {
+            Context ctx = getContext();
+            PackageInfo info = ctx.getPackageManager().getPackageInfo(ctx.getPackageName(), 0);
+            JSObject res = new JSObject();
+            res.put("versionName", info.versionName != null ? info.versionName : "2.0.1");
+            long versionCode =
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+                    ? info.getLongVersionCode()
+                    : info.versionCode;
+            res.put("versionCode", versionCode);
+            call.resolve(res);
+        } catch (Exception ex) {
+            JSObject fallback = new JSObject();
+            fallback.put("versionName", "2.0.1");
+            fallback.put("versionCode", 6);
+            call.resolve(fallback);
+        }
+    }
+
+    private int purgeUpdateCacheDir(Context ctx) {
+        File dir = new File(ctx.getCacheDir(), "updates");
+        if (!dir.exists() || !dir.isDirectory()) return 0;
+        File[] files = dir.listFiles();
+        if (files == null) return 0;
+        int deleted = 0;
+        for (File f : files) {
+            if (f != null && f.isFile() && f.getName().toLowerCase().endsWith(".apk")) {
+                if (f.delete()) deleted++;
+            }
+        }
+        return deleted;
+    }
+
+    @PluginMethod
+    public void cleanupUpdateCache(PluginCall call) {
+        ioPool.execute(() -> {
+            int deleted = purgeUpdateCacheDir(getContext());
+            JSObject res = new JSObject();
+            res.put("deletedCount", deleted);
+            call.resolve(res);
+        });
+    }
+
+    @PluginMethod
+    public void downloadAndInstallUpdate(PluginCall call) {
+        String downloadUrl = call.getString("url", "");
+        if (downloadUrl == null || !downloadUrl.startsWith("https://")) {
+            call.reject("无效的安装包下载地址");
+            return;
+        }
+        Uri parsed = Uri.parse(downloadUrl);
+        String host = parsed.getHost() != null ? parsed.getHost().toLowerCase() : "";
+        boolean allowedHost =
+            host.equals("github.com") ||
+            host.endsWith(".github.com") ||
+            host.endsWith(".githubusercontent.com");
+        if (!allowedHost) {
+            call.reject("仅允许从 GitHub Releases 官方域名下载更新");
+            return;
+        }
+
+        ioPool.execute(() -> {
+            File targetFile = null;
+            HttpURLConnection conn = null;
+            try {
+                Context ctx = getContext();
+                // Always remove leftover APKs before downloading a new package
+                purgeUpdateCacheDir(ctx);
+
+                File updatesDir = new File(ctx.getCacheDir(), "updates");
+                if (!updatesDir.exists()) {
+                    updatesDir.mkdirs();
+                }
+                targetFile = new File(updatesDir, "lumina-folio-update-" + System.currentTimeMillis() + ".apk");
+
+                String currentUrl = downloadUrl;
+                int redirects = 0;
+                while (redirects < 6) {
+                    URL urlObj = new URL(currentUrl);
+                    conn = (HttpURLConnection) urlObj.openConnection();
+                    conn.setConnectTimeout(15000);
+                    conn.setReadTimeout(30000);
+                    conn.setInstanceFollowRedirects(false);
+                    conn.setRequestProperty("Accept", "application/octet-stream");
+                    int code = conn.getResponseCode();
+                    if (
+                        code == HttpURLConnection.HTTP_MOVED_PERM ||
+                        code == HttpURLConnection.HTTP_MOVED_TEMP ||
+                        code == HttpURLConnection.HTTP_SEE_OTHER ||
+                        code == 307 ||
+                        code == 308
+                    ) {
+                        String loc = conn.getHeaderField("Location");
+                        conn.disconnect();
+                        if (loc == null || loc.isEmpty()) {
+                            throw new IllegalStateException("重定向地址为空");
+                        }
+                        currentUrl = new URL(urlObj, loc).toString();
+                        redirects++;
+                        continue;
+                    }
+                    if (code != HttpURLConnection.HTTP_OK) {
+                        throw new IllegalStateException("下载失败 (HTTP " + code + ")");
+                    }
+                    break;
+                }
+
+                if (conn == null) {
+                    throw new IllegalStateException("无法建立下载连接");
+                }
+
+                long totalBytes = conn.getContentLengthLong();
+                long downloaded = 0;
+                int lastPercent = -1;
+                long lastEmitMs = 0;
+
+                try (
+                    InputStream in = conn.getInputStream();
+                    FileOutputStream out = new FileOutputStream(targetFile)
+                ) {
+                    byte[] buf = new byte[65536];
+                    int read;
+                    while ((read = in.read(buf)) != -1) {
+                        out.write(buf, 0, read);
+                        downloaded += read;
+                        long now = System.currentTimeMillis();
+                        int pct = totalBytes > 0 ? (int) Math.min(99, (downloaded * 100L) / totalBytes) : 0;
+                        if (pct != lastPercent && (pct - lastPercent >= 2 || now - lastEmitMs >= 140)) {
+                            lastPercent = pct;
+                            lastEmitMs = now;
+                            JSObject p = new JSObject();
+                            p.put("percent", pct);
+                            p.put("downloadedBytes", downloaded);
+                            p.put("totalBytes", totalBytes);
+                            notifyListeners("updateDownloadProgress", p);
+                        }
+                    }
+                    out.flush();
+                }
+
+                if (targetFile.length() < 100 * 1024) {
+                    targetFile.delete();
+                    call.reject("下载的安装包不完整，请重试");
+                    return;
+                }
+
+                JSObject doneProgress = new JSObject();
+                doneProgress.put("percent", 100);
+                doneProgress.put("downloadedBytes", targetFile.length());
+                doneProgress.put("totalBytes", totalBytes > 0 ? totalBytes : targetFile.length());
+                notifyListeners("updateDownloadProgress", doneProgress);
+
+                final File apkReady = targetFile;
+                Activity act = getActivity();
+                if (act == null) {
+                    call.reject("无法获取当前界面以启动安装器");
+                    return;
+                }
+
+                act.runOnUiThread(() -> {
+                    try {
+                        if (
+                            Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                            !ctx.getPackageManager().canRequestPackageInstalls()
+                        ) {
+                            Intent permIntent = new Intent(
+                                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                Uri.parse("package:" + ctx.getPackageName())
+                            );
+                            permIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                            ctx.startActivity(permIntent);
+                            JSObject res = new JSObject();
+                            res.put("status", "needs_permission");
+                            res.put("apkPath", apkReady.getAbsolutePath());
+                            call.resolve(res);
+                            return;
+                        }
+
+                        Uri apkUri = FileProvider.getUriForFile(
+                            ctx,
+                            ctx.getPackageName() + ".fileprovider",
+                            apkReady
+                        );
+                        Intent installIntent = new Intent(Intent.ACTION_VIEW);
+                        installIntent.setDataAndType(apkUri, "application/vnd.android.package-archive");
+                        installIntent.addFlags(
+                            Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION
+                        );
+                        ctx.startActivity(installIntent);
+
+                        JSObject res = new JSObject();
+                        res.put("status", "installer_launched");
+                        res.put("apkPath", apkReady.getAbsolutePath());
+                        call.resolve(res);
+                    } catch (Exception ex) {
+                        call.reject("调起系统安装器失败: " + ex.getMessage());
+                    }
+                });
+            } catch (Exception ex) {
+                if (targetFile != null && targetFile.exists()) {
+                    targetFile.delete();
+                }
+                call.reject("更新包下载失败: " + ex.getMessage());
+            } finally {
+                if (conn != null) {
+                    conn.disconnect();
+                }
+            }
+        });
     }
 }
