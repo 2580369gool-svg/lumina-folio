@@ -719,7 +719,7 @@ public class LuminaMediaPlugin extends Plugin {
                         if (make != null && !make.trim().isEmpty()) exifObj.put("make", make.trim());
                         String model = exif.getAttribute(ExifInterface.TAG_MODEL);
                         if (model != null && !model.trim().isEmpty()) exifObj.put("model", model.trim());
-                        String lens = exif.getAttribute(ExifInterface.TAG_LENS_MODEL);
+                        String lens = exif.getAttribute("LensModel");
                         if (lens != null && !lens.trim().isEmpty()) exifObj.put("lensModel", lens.trim());
                         Double focal = parseRationalOrDouble(exif.getAttribute(ExifInterface.TAG_FOCAL_LENGTH));
                         if (focal != null && focal > 0) {
@@ -738,7 +738,7 @@ public class LuminaMediaPlugin extends Plugin {
                         String expFmt = formatExposureFromSeconds(expSec);
                         if (expFmt != null) exifObj.put("exposureTime", expFmt);
 
-                        String isoStr = exif.getAttribute(ExifInterface.TAG_PHOTOGRAPHIC_SENSITIVITY);
+                        String isoStr = exif.getAttribute("PhotographicSensitivity");
                         if (isoStr == null || isoStr.isEmpty()) {
                             isoStr = exif.getAttribute(ExifInterface.TAG_ISO_SPEED_RATINGS);
                         }
