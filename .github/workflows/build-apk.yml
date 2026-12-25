@@ -72,7 +72,7 @@ jobs:
             echo "::error::No APK found in release output!"
             exit 1
           fi
-          OUT_APK="流光影集_OPPO_FindX9Pro_v2.0.1.apk"
+          OUT_APK="流光影集_OPPO_FindX9Pro_v2.0.2.apk"
           cp "$RAW_APK" "$OUT_APK"
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name "apksigner" | sort -V | tail -n 1)
           "$APKSIGNER" verify --verbose "$OUT_APK"
@@ -86,20 +86,20 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: lumina-folio-release-apk
-          path: 流光影集_OPPO_FindX9Pro_v2.0.1.apk
+          path: 流光影集_OPPO_FindX9Pro_v2.0.2.apk
           if-no-files-found: error
 
       - name: Publish latest APK to GitHub Release
         if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.0.1
-          name: "流光影集 Lumina Folio v2.0.1 (OPPO Find X9 Pro 轻量化旗舰版)"
+          tag_name: v2.0.2
+          name: "流光影集 Lumina Folio v2.0.2 (OPPO Find X9 Pro 轻量化精修版)"
           body: |
-            ### 流光影集 v2.0.1 更新说明
-            - **相册直选支持分页与点击查看大图**：突破单页限制，可流畅浏览全部手机相册照片，点击缩略图即可全屏预看高清大图并随手勾选入馆。
+            ### 流光影集 v2.0.2 更新说明
+            - **相册直选支持无限分页与点击查看大图**：突破单页限制，可流畅浏览全部手机相册照片，点击缩略图即可全屏预看高清大图并随手勾选入馆。
             - **深浅模式圆形渐变扩散切换**：点击深浅外观按钮时，新主题从按键中心向全屏平滑渐变展开。
             - **设置与展厅极致精简**：设置页面整合为轻量紧凑卡片；移除足迹地图与图片缩放手势，轻点大图零延迟切换显隐；彻底清理截图与下载图底部自动冒出的文件名。
-            - **轻量化存储与 120Hz 丝滑交互**：新导入相册作品默认引用模式（零重复占空间，完整兼容老馆藏本地副本），优化光影色谱与开闭大图过渡动画及放映厅居中适配。
-          files: 流光影集_OPPO_FindX9Pro_v2.0.1.apk
+            - **120Hz 丝滑交互与视觉打磨**：单轨零跳动 FLIP 开闭动画、统一 14px 圆角防回缩、光影色谱平滑过渡、吸顶栏防跳出、实况按键内嵌底部参数栏与放映厅居中自适应。
+          files: 流光影集_OPPO_FindX9Pro_v2.0.2.apk
           make_latest: true

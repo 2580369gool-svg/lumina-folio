@@ -1,4 +1,4 @@
-export const APP_FALLBACK_VERSION = '2.0.1';
+export const APP_FALLBACK_VERSION = '2.0.2';
 export const GITHUB_LATEST_RELEASE_API =
   'https://api.github.com/repos/2580369gool-svg/lumina-folio/releases/latest';
 
