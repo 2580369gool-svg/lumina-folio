@@ -84,7 +84,12 @@ interface LuminaMediaNativePlugin {
     limit?: number;
     offset?: number;
     bucketName?: string;
-  }): Promise<{ items: DeviceMediaEntry[]; buckets: string[] }>;
+  }): Promise<{
+    items: DeviceMediaEntry[];
+    buckets: string[];
+    totalCount?: number;
+    hasMore?: boolean;
+  }>;
   copyUriToPrivateOriginal(options: {
     contentUri: string;
     photoId: string;
@@ -167,9 +172,14 @@ export const luminaMediaBridge = {
     limit?: number;
     offset?: number;
     bucketName?: string;
-  }): Promise<{ items: DeviceMediaEntry[]; buckets: string[] }> {
+  }): Promise<{
+    items: DeviceMediaEntry[];
+    buckets: string[];
+    totalCount?: number;
+    hasMore?: boolean;
+  }> {
     if (!this.isNativeAvailable()) {
-      return { items: [], buckets: [] };
+      return { items: [], buckets: [], totalCount: 0, hasMore: false };
     }
     return NativePlugin.listDevicePhotos(options ?? {});
   },

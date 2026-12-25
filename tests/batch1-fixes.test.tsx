@@ -1,7 +1,9 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AppUpdateModal } from '../src/components/AppUpdateModal';
+import { DeviceAlbumPickerModal } from '../src/components/DeviceAlbumPickerModal';
 import { GalleryHeader } from '../src/components/GalleryHeader';
+import { luminaMediaBridge, type DeviceMediaEntry } from '../src/native/lumina-media';
 import {
   checkForAppUpdate,
   compareVersions,
@@ -162,5 +164,60 @@ describe('Batch 1: In-app GitHub Releases updater & modal', () => {
     expect(onUpdateNow).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole('button', { name: '稍后再说' }));
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('DeviceAlbumPickerModal: Pagination across entire device library', () => {
+  it('loads subsequent pages via offset and shows total photo count instead of capping at 90', async () => {
+    const makeEntry = (i: number): DeviceMediaEntry => ({
+      id: `m-${i}`,
+      contentUri: `content://media/external/images/media/${i}`,
+      displayName: `IMG_${i}.jpg`,
+      mimeType: 'image/jpeg',
+      byteSize: 2 * 1024 * 1024,
+      width: 4000,
+      height: 3000,
+      capturedAt: 1700000000000 - i * 1000,
+      bucketName: 'Camera',
+      thumbnailDataUrl: 'data:image/jpeg;base64,AA==',
+    });
+
+    const page1 = Array.from({ length: 60 }, (_, i) => makeEntry(i + 1));
+    const page2 = Array.from({ length: 45 }, (_, i) => makeEntry(i + 61));
+
+    const permSpy = vi.spyOn(luminaMediaBridge, 'getPermissionsStatus').mockResolvedValue({
+      photos: 'all',
+      mediaLocation: true,
+      camera: true,
+      photosPermanentlyDenied: false,
+      cameraPermanentlyDenied: false,
+      isNative: true,
+    });
+    const listSpy = vi
+      .spyOn(luminaMediaBridge, 'listDevicePhotos')
+      .mockResolvedValueOnce({ items: page1, buckets: ['Camera'], totalCount: 105, hasMore: true })
+      .mockResolvedValueOnce({ items: page2, buckets: [], totalCount: 105, hasMore: false });
+
+    try {
+      render(
+        <DeviceAlbumPickerModal
+          open={true}
+          onClose={vi.fn()}
+          onImportEntries={vi.fn(async () => undefined)}
+          onFallbackSystemPicker={vi.fn()}
+        />
+      );
+
+      const loadMoreBtn = await screen.findByRole('button', { name: /加载更多（已显示 60 \/ 共 105 张）/ });
+      fireEvent.click(loadMoreBtn);
+
+      await waitFor(() => {
+        expect(screen.getByText('已显示全部 105 张照片')).toBeTruthy();
+      });
+      expect(listSpy).toHaveBeenNthCalledWith(2, { limit: 60, offset: 60, bucketName: '' });
+    } finally {
+      permSpy.mockRestore();
+      listSpy.mockRestore();
+    }
   });
 });

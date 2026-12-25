@@ -257,25 +257,26 @@ public class LuminaMediaPlugin extends Plugin {
 
                 JSArray items = new JSArray();
                 Set<String> bucketSet = new LinkedHashSet<>();
+                int totalCount = 0;
 
-                try (
-                    Cursor bucketCursor = resolver.query(
-                        MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
-                        new String[] { MediaStore.Images.Media.BUCKET_DISPLAY_NAME },
-                        null,
-                        null,
-                        MediaStore.Images.Media.DATE_ADDED + " DESC"
-                    )
-                ) {
-                    if (bucketCursor != null) {
-                        int bCol = bucketCursor.getColumnIndex(MediaStore.Images.Media.BUCKET_DISPLAY_NAME);
-                        int scanned = 0;
-                        while (bucketCursor.moveToNext() && scanned < 800) {
-                            scanned++;
-                            if (bCol >= 0) {
-                                String bName = bucketCursor.getString(bCol);
-                                if (bName != null && !bName.trim().isEmpty()) {
-                                    bucketSet.add(bName.trim());
+                if (offset == 0) {
+                    try (
+                        Cursor bucketCursor = resolver.query(
+                            MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                            new String[] { MediaStore.Images.Media.BUCKET_DISPLAY_NAME },
+                            null,
+                            null,
+                            MediaStore.Images.Media.DATE_ADDED + " DESC"
+                        )
+                    ) {
+                        if (bucketCursor != null) {
+                            int bCol = bucketCursor.getColumnIndex(MediaStore.Images.Media.BUCKET_DISPLAY_NAME);
+                            while (bucketCursor.moveToNext()) {
+                                if (bCol >= 0) {
+                                    String bName = bucketCursor.getString(bCol);
+                                    if (bName != null && !bName.trim().isEmpty()) {
+                                        bucketSet.add(bName.trim());
+                                    }
                                 }
                             }
                         }
@@ -292,6 +293,7 @@ public class LuminaMediaPlugin extends Plugin {
                     )
                 ) {
                     if (cursor != null) {
+                        totalCount = cursor.getCount();
                         int idCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media._ID);
                         int nameCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.DISPLAY_NAME);
                         int mimeCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.MIME_TYPE);
@@ -351,6 +353,8 @@ public class LuminaMediaPlugin extends Plugin {
                 JSObject res = new JSObject();
                 res.put("items", items);
                 res.put("buckets", buckets);
+                res.put("totalCount", totalCount);
+                res.put("hasMore", (offset + items.length()) < totalCount);
                 call.resolve(res);
             } catch (Exception ex) {
                 call.reject("listDevicePhotos failed: " + ex.getMessage());

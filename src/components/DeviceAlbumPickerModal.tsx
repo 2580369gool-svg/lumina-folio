@@ -20,6 +20,8 @@ interface DeviceAlbumPickerModalProps {
   onPermissionPermanentlyDenied?: (scope: 'photos' | 'camera') => void;
 }
 
+const PAGE_SIZE = 60;
+
 export function DeviceAlbumPickerModal({
   open,
   singleSelectMode = false,
@@ -34,16 +36,30 @@ export function DeviceAlbumPickerModal({
   const [buckets, setBuckets] = useState<string[]>([]);
   const [activeBucket, setActiveBucket] = useState<string>('');
   const [items, setItems] = useState<DeviceMediaEntry[]>([]);
+  const [totalCount, setTotalCount] = useState<number>(0);
+  const [hasMore, setHasMore] = useState<boolean>(false);
   const [selectedMap, setSelectedMap] = useState<Map<string, DeviceMediaEntry>>(new Map());
   const [loading, setLoading] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
   const loadSeqRef = useRef(0);
+  const nextOffsetRef = useRef(0);
+  const loadingMoreRef = useRef(false);
+  const scrollBodyRef = useRef<HTMLDivElement | null>(null);
 
   useBackHandler(open, onClose);
   useScrollLock(open);
 
   const loadPhotos = async (bucket = '') => {
     const seq = ++loadSeqRef.current;
+    nextOffsetRef.current = 0;
+    loadingMoreRef.current = false;
     setLoading(true);
+    setLoadingMore(false);
+    setHasMore(false);
+    setTotalCount(0);
+    if (scrollBodyRef.current) {
+      scrollBodyRef.current.scrollTop = 0;
+    }
     try {
       const status = await luminaMediaBridge.getPermissionsStatus();
       if (seq !== loadSeqRef.current) return;
@@ -61,17 +77,70 @@ export function DeviceAlbumPickerModal({
         }
       }
       const res = await luminaMediaBridge.listDevicePhotos({
-        limit: 90,
+        limit: PAGE_SIZE,
         offset: 0,
         bucketName: bucket,
       });
       if (seq !== loadSeqRef.current) return;
       setItems(res.items);
+      nextOffsetRef.current = res.items.length;
+      const resolvedTotal =
+        typeof res.totalCount === 'number' && res.totalCount >= res.items.length
+          ? res.totalCount
+          : res.items.length;
+      setTotalCount(resolvedTotal);
+      const more =
+        typeof res.hasMore === 'boolean'
+          ? res.hasMore
+          : res.items.length >= PAGE_SIZE;
+      setHasMore(more);
       if (res.buckets.length > 0) setBuckets(res.buckets);
     } finally {
       if (seq === loadSeqRef.current) {
         setLoading(false);
       }
+    }
+  };
+
+  const loadMorePhotos = async () => {
+    if (loading || loadingMoreRef.current || !hasMore) return;
+    const seq = loadSeqRef.current;
+    const offset = nextOffsetRef.current;
+    loadingMoreRef.current = true;
+    setLoadingMore(true);
+    try {
+      const res = await luminaMediaBridge.listDevicePhotos({
+        limit: PAGE_SIZE,
+        offset,
+        bucketName: activeBucket,
+      });
+      if (seq !== loadSeqRef.current) return;
+      nextOffsetRef.current = offset + res.items.length;
+      setItems((prev) => {
+        if (res.items.length === 0) return prev;
+        const seen = new Set(prev.map((x) => x.id));
+        const fresh = res.items.filter((x) => !seen.has(x.id));
+        return fresh.length > 0 ? [...prev, ...fresh] : prev;
+      });
+      if (typeof res.totalCount === 'number' && res.totalCount > 0) {
+        setTotalCount(res.totalCount);
+      }
+      const more =
+        res.items.length > 0 &&
+        (typeof res.hasMore === 'boolean' ? res.hasMore : res.items.length >= PAGE_SIZE);
+      setHasMore(more);
+    } finally {
+      if (seq === loadSeqRef.current) {
+        loadingMoreRef.current = false;
+        setLoadingMore(false);
+      }
+    }
+  };
+
+  const handleScrollBody = (e: React.UIEvent<HTMLDivElement>) => {
+    const el = e.currentTarget;
+    if (el.scrollHeight - el.scrollTop - el.clientHeight < 260) {
+      void loadMorePhotos();
     }
   };
 
@@ -190,7 +259,11 @@ export function DeviceAlbumPickerModal({
           </div>
         )}
 
-        <div className="modal-scroll-body hide-scrollbar">
+        <div
+          ref={scrollBodyRef}
+          className="modal-scroll-body hide-scrollbar"
+          onScroll={handleScrollBody}
+        >
           {perm?.photos === 'denied' ? (
             <div className="empty-state lg-surface">
               <ShieldAlert size={34} color="var(--accent-gold)" />
@@ -264,6 +337,8 @@ export function DeviceAlbumPickerModal({
                       <img
                         src={entry.thumbnailDataUrl}
                         alt={entry.displayName}
+                        loading="lazy"
+                        decoding="async"
                         draggable={false}
                         style={{
                           width: '100%',
@@ -324,6 +399,28 @@ export function DeviceAlbumPickerModal({
                   </div>
                 );
               })}
+            </div>
+          )}
+
+          {!loading && items.length > 0 && (
+            <div style={{ padding: '14px 0 8px', textAlign: 'center' }}>
+              {hasMore ? (
+                <button
+                  type="button"
+                  className="lg-pill"
+                  disabled={loadingMore}
+                  style={{ fontSize: '0.73rem', padding: '6px 14px' }}
+                  onClick={() => void loadMorePhotos()}
+                >
+                  {loadingMore
+                    ? '正在加载更多照片...'
+                    : `加载更多（已显示 ${items.length}${totalCount > items.length ? ` / 共 ${totalCount}` : ''} 张）`}
+                </button>
+              ) : (
+                <span style={{ fontSize: '0.71rem', color: 'var(--text-muted)' }}>
+                  已显示全部 {Math.max(items.length, totalCount)} 张照片
+                </span>
+              )}
             </div>
           )}
         </div>
