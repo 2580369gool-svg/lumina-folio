@@ -154,8 +154,8 @@ describe('Batch 2: GalleryHeader & GalleryViews UI streamlining', () => {
 });
 
 describe('Batch 2: ImmersiveViewer layout stability & shadow parity', () => {
-  it('omits 3D top hint banner to prevent layout jump, keeps only 4 EXIF tokens, and wraps adjacent slides with matching frame class', () => {
-    const p1 = makePhoto('p1', 'NO.001', 35);
+  it('omits 3D top hint banner to prevent layout jump, keeps only 4 EXIF tokens, floats live controls out of flow, and wraps adjacent slides with matching frame class', () => {
+    const p1 = { ...makePhoto('p1', 'NO.001', 35), isLivePhoto: true, liveVideoPath: 'live/p1.mp4' };
     const p2 = makePhoto('p2', 'NO.002', 50);
 
     const { container } = render(
@@ -172,6 +172,10 @@ describe('Batch 2: ImmersiveViewer layout stability & shadow parity', () => {
         onDeletePhoto={vi.fn(async () => undefined)}
       />
     );
+
+    // Live photo controls render inside out-of-flow .viewer-top-floating so switching to static photo never shifts stage height
+    const topFloating = container.querySelector('.viewer-top-floating');
+    expect(topFloating?.textContent).toContain('实况');
 
     // Adjacent slide carries the same framing class/shadow as active PhotoCard3D
     const nextSlide = container.querySelector('[data-adjacent-slide="p2"]');

@@ -526,6 +526,25 @@
   gap: 8px;
 }
 
+.viewer-top-floating {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 12px;
+  right: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  pointer-events: none;
+  z-index: 6;
+}
+.viewer-top-floating > * {
+  pointer-events: auto;
+}
+.viewer-top-floating .mode-hint {
+  margin-top: 0;
+}
+
 .viewer-counter {
   font-family: 'JetBrains Mono', monospace;
   font-size: 0.73rem;

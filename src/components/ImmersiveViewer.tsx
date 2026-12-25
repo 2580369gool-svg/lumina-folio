@@ -1130,97 +1130,99 @@ export function ImmersiveViewer({
           </button>
         </div>
 
-        {/* Live Photo Floating Trigger & Sound Pill */}
-        {photo.isLivePhoto && gState.mode !== 'ZoomRaw' && !onBack && (
-          <div className="row" style={{ justifyContent: 'center', marginTop: 6 }}>
-            <button
-              type="button"
-              className={`lg-pill lg-surface ${playingLive ? 'lg-pill-gold' : ''}`}
-              style={{ padding: '4px 11px', fontSize: '0.71rem' }}
-              onClick={() => {
-                if (playingLive) setPlayingLive(false);
-                else void startLivePhotoPlayback();
-              }}
-            >
-              <Radio size={12} color="#fbbf24" />
-              <span>{playingLive ? '实况播放中' : '实况'}</span>
-            </button>
-            <button
-              type="button"
-              aria-label={liveMuted ? '开启实况声音' : '实况静音'}
-              className="lg-pill lg-surface"
-              style={{ padding: '4px 8px' }}
-              onClick={() => setLiveMuted((m) => !m)}
-            >
-              {liveMuted ? <VolumeX size={12} /> : <Volume2 size={12} />}
-            </button>
-          </div>
-        )}
-
-        {(displayPhoto.originalMissing || originalMissingNow) &&
-          getPhotoStorageMode(displayPhoto) === 'uri_ref' &&
-          missingDismissedId !== displayPhoto.id && (
-            <div
-              role="status"
-              className="lg-surface"
-              style={{
-                marginTop: 7,
-                padding: '7px 11px',
-                borderRadius: 14,
-                border: '0.6px solid rgba(251, 191, 36, 0.5)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 8,
-                fontSize: '0.71rem',
-              }}
-            >
-              <div className="row" style={{ gap: 5, flex: 1, minWidth: 0 }}>
-                <AlertTriangle size={13} color="#fbbf24" style={{ flexShrink: 0 }} />
-                <span style={{ color: 'var(--text-secondary)' }}>
-                  系统原图已移动或删除（当前为馆藏缩略图）
-                </span>
-              </div>
-              <div className="row" style={{ gap: 4, flexShrink: 0 }}>
-                {onRelinkOriginal && (
-                  <button
-                    type="button"
-                    className="lg-pill lg-pill-gold"
-                    style={{ padding: '3px 8px', fontSize: '0.67rem' }}
-                    onClick={() => onRelinkOriginal(displayPhoto)}
-                  >
-                    <Link2 size={10} /> 重新关联原图
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className="lg-pill btn-danger"
-                  style={{ padding: '3px 8px', fontSize: '0.67rem' }}
-                  onClick={() => setConfirmDeleteOpen(true)}
-                >
-                  移出馆藏
-                </button>
-                <button
-                  type="button"
-                  aria-label="仅保留缩略图"
-                  className="lg-pill"
-                  style={{ padding: '3px 6px', fontSize: '0.67rem' }}
-                  onClick={() => setMissingDismissedId(displayPhoto.id)}
-                >
-                  <X size={11} />
-                </button>
-              </div>
+        {/* Out-of-Flow Top Floating Slot (Live Photo / Missing Notice / Zoom Hint) — Never Shifts Stage Height */}
+        <div className="viewer-top-floating">
+          {displayPhoto.isLivePhoto && gState.mode !== 'ZoomRaw' && !onBack && (
+            <div className="row" style={{ justifyContent: 'center' }}>
+              <button
+                type="button"
+                className={`lg-pill lg-surface ${playingLive ? 'lg-pill-gold' : ''}`}
+                style={{ padding: '4px 11px', fontSize: '0.71rem' }}
+                onClick={() => {
+                  if (playingLive) setPlayingLive(false);
+                  else void startLivePhotoPlayback();
+                }}
+              >
+                <Radio size={12} color="#fbbf24" />
+                <span>{playingLive ? '实况播放中' : '实况'}</span>
+              </button>
+              <button
+                type="button"
+                aria-label={liveMuted ? '开启实况声音' : '实况静音'}
+                className="lg-pill lg-surface"
+                style={{ padding: '4px 8px' }}
+                onClick={() => setLiveMuted((m) => !m)}
+              >
+                {liveMuted ? <VolumeX size={12} /> : <Volume2 size={12} />}
+              </button>
             </div>
           )}
 
-        {gState.mode === 'ZoomRaw' && (
-          <div className="mode-hint lg-surface">
-            <ZoomIn size={13} color="#7dd3fc" />
-            <span>
-              {rawReady ? '100% 原图已就绪' : '高清焦点缩放'} ({gState.zoomScale.toFixed(1)}x) · 双击复位
-            </span>
-          </div>
-        )}
+          {(displayPhoto.originalMissing || originalMissingNow) &&
+            getPhotoStorageMode(displayPhoto) === 'uri_ref' &&
+            missingDismissedId !== displayPhoto.id && (
+              <div
+                role="status"
+                className="lg-surface"
+                style={{
+                  width: '100%',
+                  padding: '7px 11px',
+                  borderRadius: 14,
+                  border: '0.6px solid rgba(251, 191, 36, 0.5)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                  fontSize: '0.71rem',
+                }}
+              >
+                <div className="row" style={{ gap: 5, flex: 1, minWidth: 0 }}>
+                  <AlertTriangle size={13} color="#fbbf24" style={{ flexShrink: 0 }} />
+                  <span style={{ color: 'var(--text-secondary)' }}>
+                    系统原图已移动或删除（当前为馆藏缩略图）
+                  </span>
+                </div>
+                <div className="row" style={{ gap: 4, flexShrink: 0 }}>
+                  {onRelinkOriginal && (
+                    <button
+                      type="button"
+                      className="lg-pill lg-pill-gold"
+                      style={{ padding: '3px 8px', fontSize: '0.67rem' }}
+                      onClick={() => onRelinkOriginal(displayPhoto)}
+                    >
+                      <Link2 size={10} /> 重新关联原图
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="lg-pill btn-danger"
+                    style={{ padding: '3px 8px', fontSize: '0.67rem' }}
+                    onClick={() => setConfirmDeleteOpen(true)}
+                  >
+                    移出馆藏
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="仅保留缩略图"
+                    className="lg-pill"
+                    style={{ padding: '3px 6px', fontSize: '0.67rem' }}
+                    onClick={() => setMissingDismissedId(displayPhoto.id)}
+                  >
+                    <X size={11} />
+                  </button>
+                </div>
+              </div>
+            )}
+
+          {gState.mode === 'ZoomRaw' && (
+            <div className="mode-hint lg-surface">
+              <ZoomIn size={13} color="#7dd3fc" />
+              <span>
+                {rawReady ? '100% 原图已就绪' : '高清焦点缩放'} ({gState.zoomScale.toFixed(1)}x) · 双击复位
+              </span>
+            </div>
+          )}
+        </div>
       </div>
 
       {/* ==================== DEDICATED 120HZ STAGE (FLIP HERO + 3-SLIDE TRACK + FOCAL ZOOM) ==================== */}
