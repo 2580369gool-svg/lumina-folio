@@ -887,10 +887,10 @@ public class LuminaMediaPlugin extends Plugin {
             call.resolve(missing);
             return;
         }
-        String safeId = photoId.replaceAll("[^a-zA-Z0-9_-]", "");
-        String safeExt = ext.replaceAll("[^a-zA-Z0-9]", "");
-        if (safeId.isEmpty()) safeId = "view_" + System.currentTimeMillis();
-        if (safeExt.isEmpty()) safeExt = "jpg";
+        String rawSafeId = photoId.replaceAll("[^a-zA-Z0-9_-]", "");
+        String rawSafeExt = ext.replaceAll("[^a-zA-Z0-9]", "");
+        final String safeId = rawSafeId.isEmpty() ? "view_" + System.currentTimeMillis() : rawSafeId;
+        final String safeExt = rawSafeExt.isEmpty() ? "jpg" : rawSafeExt;
 
         ioPool.execute(() -> {
             File tmpFile = null;
@@ -968,8 +968,8 @@ public class LuminaMediaPlugin extends Plugin {
             call.resolve(notFound);
             return;
         }
-        String safeId = photoId.replaceAll("[^a-zA-Z0-9_-]", "");
-        if (safeId.isEmpty()) safeId = "live_" + System.currentTimeMillis();
+        String rawSafeId = photoId.replaceAll("[^a-zA-Z0-9_-]", "");
+        final String safeId = rawSafeId.isEmpty() ? "live_" + System.currentTimeMillis() : rawSafeId;
 
         ioPool.execute(() -> {
             File outFile = null;
