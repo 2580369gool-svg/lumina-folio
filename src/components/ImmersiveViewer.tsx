@@ -122,7 +122,6 @@ export function ImmersiveViewer({
   const [backdropVisible, setBackdropVisible] = useState(() => !hasValidOrigin);
   const [chromeOpenReady, setChromeOpenReady] = useState(() => !hasValidOrigin);
   const [optimisticIndex, setOptimisticIndex] = useState<number | null>(null);
-  const [show3dHint, setShow3dHint] = useState(false);
   const [missingDismissedId, setMissingDismissedId] = useState<string | null>(null);
   const [originalMissingNow, setOriginalMissingNow] = useState(false);
 
@@ -149,7 +148,6 @@ export function ImmersiveViewer({
   const closeHeroTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const openHeroTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const chromeRevealTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const hint3dTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const reset3dZeroTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const pointerStartRef = useRef<{
@@ -258,9 +256,9 @@ export function ImmersiveViewer({
           const sx = Math.max(0.15, rect.width / Math.max(1, startBox.width));
           const sy = Math.max(0.15, rect.height / Math.max(1, startBox.height));
           heroCloneRef.current.style.transition =
-            'transform 0.26s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.24s ease';
+            'transform 0.26s cubic-bezier(0.22, 1, 0.36, 1)';
           heroCloneRef.current.style.transform = `translate3d(${dx}px, ${dy}px, 0) scale(${sx}, ${sy})`;
-          heroCloneRef.current.style.opacity = '0.88';
+          heroCloneRef.current.style.opacity = '1';
           closeHeroTimerRef.current = setTimeout(() => onClose(), 265);
         } else {
           heroCloneRef.current.style.transition = 'transform 0.2s ease, opacity 0.2s ease';
@@ -364,7 +362,6 @@ export function ImmersiveViewer({
       if (closeHeroTimerRef.current) clearTimeout(closeHeroTimerRef.current);
       if (openHeroTimerRef.current) clearTimeout(openHeroTimerRef.current);
       if (chromeRevealTimerRef.current) clearTimeout(chromeRevealTimerRef.current);
-      if (hint3dTimerRef.current) clearTimeout(hint3dTimerRef.current);
       if (reset3dZeroTimerRef.current) clearTimeout(reset3dZeroTimerRef.current);
       void luminaMediaBridge.cleanupTempViewerCache();
     };
@@ -381,30 +378,6 @@ export function ImmersiveViewer({
     document.addEventListener('visibilitychange', onVisibilityChange);
     return () => document.removeEventListener('visibilitychange', onVisibilityChange);
   }, []);
-
-  // Auto-hide 3D mode top hint pill 2 seconds after entering Flip3D or flipping faces
-  const backFaceShown = isShowingBackFace(gState.rotationY);
-  const in3dExperience = gState.mode === 'Flip3D' || backFaceShown;
-  useEffect(() => {
-    if (hint3dTimerRef.current) {
-      clearTimeout(hint3dTimerRef.current);
-      hint3dTimerRef.current = null;
-    }
-    if (!in3dExperience) {
-      setShow3dHint(false);
-      return;
-    }
-    setShow3dHint(true);
-    hint3dTimerRef.current = setTimeout(() => {
-      setShow3dHint(false);
-    }, 2000);
-    return () => {
-      if (hint3dTimerRef.current) {
-        clearTimeout(hint3dTimerRef.current);
-        hint3dTimerRef.current = null;
-      }
-    };
-  }, [in3dExperience, backFaceShown]);
 
   // Revoke transient per-viewer blob URLs on replacement or unmount
   useEffect(() => {
@@ -1031,6 +1004,78 @@ export function ImmersiveViewer({
   const onBack = isShowingBackFace(gState.rotationY);
   const chromeShown = gState.chromeVisible && chromeOpenReady && heroPhase !== 'closing';
 
+  const renderAdjacentSlide = (adjPhoto: PhotoItem, offsetPx: number) => {
+    const framingPad =
+      adjPhoto.framingMode === 'museum'
+        ? { w: 28, h: 40 }
+        : adjPhoto.framingMode === 'polaroid'
+          ? { w: 20, h: 48 }
+          : adjPhoto.framingMode === 'crystal'
+            ? { w: 20, h: 20 }
+            : { w: 0, h: 0 };
+    const rawW = adjPhoto.width || 4;
+    const rawH = adjPhoto.height || 3;
+    const availW = Math.max(80, cardMaxW - framingPad.w);
+    const availH = Math.max(80, cardMaxH - framingPad.h);
+    const scale = Math.min(availW / rawW, availH / rawH);
+    const mediaW = Math.max(1, Math.round(rawW * scale));
+    const mediaH = Math.max(1, Math.round(rawH * scale));
+    const cardW = mediaW + framingPad.w;
+    const cardH = mediaH + framingPad.h;
+    const url = thumbUrls[adjPhoto.id];
+
+    return (
+      <div
+        aria-hidden
+        data-adjacent-slide={adjPhoto.id}
+        style={{
+          position: 'absolute',
+          inset: 0,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          transform: `translate3d(${offsetPx}px, 0, 0)`,
+          pointerEvents: 'none',
+        }}
+      >
+        <div
+          className={`frame-${adjPhoto.framingMode}`}
+          style={{
+            width: cardW,
+            height: cardH,
+            position: 'relative',
+            overflow: 'hidden',
+          }}
+        >
+          <div
+            className="frame-inner-media"
+            style={{
+              width: mediaW,
+              height: mediaH,
+              position: 'relative',
+              background: '#090b10',
+            }}
+          >
+            {url && (
+              <img
+                src={url}
+                alt=""
+                draggable={false}
+                style={{
+                  width: '100%',
+                  height: '100%',
+                  objectFit: 'contain',
+                  display: 'block',
+                  pointerEvents: 'none',
+                }}
+              />
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  };
+
   return (
     <div className={`viewer-root ${heroPhase === 'closing' ? 'is-closing' : ''}`}>
       <div
@@ -1168,12 +1213,6 @@ export function ImmersiveViewer({
             </div>
           )}
 
-        {(gState.mode === 'Flip3D' || onBack) && show3dHint && (
-          <div className="mode-hint lg-surface">
-            <Rotate3d size={13} color="#fde68a" />
-            <span>3D 把玩 · 任意位置左右拖动翻转{onBack ? '（背面手记）' : ''}</span>
-          </div>
-        )}
         {gState.mode === 'ZoomRaw' && (
           <div className="mode-hint lg-surface">
             <ZoomIn size={13} color="#7dd3fc" />
@@ -1268,35 +1307,9 @@ export function ImmersiveViewer({
                 willChange: 'transform',
               }}
             >
-              {/* Adjacent Previous Slide for 1:1 Native-Album Swipe */}
-              {prevPhoto && gState.mode === 'Browse1X' && !onBack && (
-                <div
-                  aria-hidden
-                  style={{
-                    position: 'absolute',
-                    inset: 0,
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    transform: `translate3d(${-slideOffsetPx}px, 0, 0)`,
-                    pointerEvents: 'none',
-                  }}
-                >
-                  {thumbUrls[prevPhoto.id] && (
-                    <img
-                      src={thumbUrls[prevPhoto.id]}
-                      alt=""
-                      draggable={false}
-                      style={{
-                        maxWidth: cardMaxW,
-                        maxHeight: cardMaxH,
-                        borderRadius: 16,
-                        objectFit: 'contain',
-                      }}
-                    />
-                  )}
-                </div>
-              )}
+              {/* Adjacent Previous Slide for 1:1 Native-Album Swipe (Matches PhotoCard3D Size & Shadow) */}
+              {prevPhoto && gState.mode === 'Browse1X' && !onBack &&
+                renderAdjacentSlide(prevPhoto, -slideOffsetPx)}
 
               {/* Active Center 3D Dual-Sided Photo Slab */}
               <PhotoCard3D
@@ -1325,35 +1338,9 @@ export function ImmersiveViewer({
                 }
               />
 
-              {/* Adjacent Next Slide for 1:1 Native-Album Swipe */}
-              {nextPhoto && gState.mode === 'Browse1X' && !onBack && (
-                <div
-                  aria-hidden
-                  style={{
-                    position: 'absolute',
-                    inset: 0,
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    transform: `translate3d(${slideOffsetPx}px, 0, 0)`,
-                    pointerEvents: 'none',
-                  }}
-                >
-                  {thumbUrls[nextPhoto.id] && (
-                    <img
-                      src={thumbUrls[nextPhoto.id]}
-                      alt=""
-                      draggable={false}
-                      style={{
-                        maxWidth: cardMaxW,
-                        maxHeight: cardMaxH,
-                        borderRadius: 16,
-                        objectFit: 'contain',
-                      }}
-                    />
-                  )}
-                </div>
-              )}
+              {/* Adjacent Next Slide for 1:1 Native-Album Swipe (Matches PhotoCard3D Size & Shadow) */}
+              {nextPhoto && gState.mode === 'Browse1X' && !onBack &&
+                renderAdjacentSlide(nextPhoto, slideOffsetPx)}
             </div>
           )}
         </div>
@@ -1462,10 +1449,6 @@ export function ImmersiveViewer({
                   <span className="plaque-exif-token">RAW ORIGINAL</span>
                 )}
               </div>
-              <span className="plaque-dim" style={{ flexShrink: 0 }}>
-                {displayPhoto.width}×{displayPhoto.height} ·{' '}
-                {(displayPhoto.byteSize / (1024 * 1024)).toFixed(1)}MB
-              </span>
             </div>
           </div>
         )}

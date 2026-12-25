@@ -495,7 +495,7 @@
 
 .viewer-hero-clone {
   position: fixed;
-  z-index: 4;
+  z-index: 20;
   overflow: hidden;
   pointer-events: none;
   box-shadow: 0 20px 44px rgba(0, 0, 0, 0.52);
@@ -511,7 +511,7 @@
 }
 .viewer-root.is-closing .viewer-top-zone,
 .viewer-root.is-closing .viewer-bottom-zone {
-  transition: opacity 0.12s ease, transform 0.12s ease;
+  transition: opacity 0.08s ease, transform 0.08s ease;
 }
 .viewer-top-zone.is-hidden {
   opacity: 0;
@@ -615,6 +615,7 @@
   justify-content: space-between;
   align-items: center;
   gap: 8px;
+  min-height: 22px;
 }
 .plaque-cam {
   font-size: 0.78rem;
@@ -660,24 +661,28 @@
   padding-top: 5px;
   border-top: 0.5px solid rgba(255, 255, 255, 0.12);
   display: flex;
-  justify-content: space-between;
+  justify-content: flex-start;
   align-items: center;
-  flex-wrap: wrap;
-  row-gap: 3px;
-  column-gap: 8px;
+  flex-wrap: nowrap;
+  height: 23px;
+  line-height: 18px;
+  overflow: hidden;
   font-family: 'JetBrains Mono', monospace;
   font-size: 0.68rem;
   color: var(--accent-gold);
 }
 .plaque-exif-parts {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   gap: 4px;
   min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
 }
 .plaque-exif-token {
   white-space: nowrap;
+  flex-shrink: 0;
 }
 :root[data-theme='light'] .plaque-row-2 {
   border-top-color: rgba(15, 23, 42, 0.1);
@@ -1306,7 +1311,7 @@ video::-webkit-media-controls-overlay-play-button {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: calc(var(--safe-top) + 18px) 12px calc(var(--safe-bottom) + 38px);
+  padding: calc(var(--safe-top) + 60px) 12px calc(var(--safe-bottom) + 46px);
   z-index: 2;
 }
 .darkroom-photo img {
@@ -1501,4 +1506,7 @@ video::-webkit-media-controls-overlay-play-button {
   background: linear-gradient(135deg, rgba(251, 191, 36, 0.34), rgba(180, 83, 9, 0.28));
   border-color: rgba(253, 230, 138, 0.68);
   color: #fef3c7;
+}
+:root[data-theme='light'] .darkroom-caption {
+  color: rgba(15, 23, 42, 0.72);
 }

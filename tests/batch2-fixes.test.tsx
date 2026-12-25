@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GalleryHeader } from '../src/components/GalleryHeader';
 import { GalleryViews } from '../src/components/GalleryViews';
@@ -153,16 +153,16 @@ describe('Batch 2: GalleryHeader & GalleryViews UI streamlining', () => {
   });
 });
 
-describe('Batch 2: ImmersiveViewer 3D hint 2s auto-hide', () => {
-  it('shows 3D mode hint on entering Flip3D and hides it after 2 seconds', () => {
-    vi.useFakeTimers();
+describe('Batch 2: ImmersiveViewer layout stability & shadow parity', () => {
+  it('omits 3D top hint banner to prevent layout jump, keeps only 4 EXIF tokens, and wraps adjacent slides with matching frame class', () => {
     const p1 = makePhoto('p1', 'NO.001', 35);
+    const p2 = makePhoto('p2', 'NO.002', 50);
 
-    render(
+    const { container } = render(
       <ImmersiveViewer
-        photos={[p1]}
+        photos={[p1, p2]}
         currentIndex={0}
-        thumbUrls={{ p1: 'blob:1' }}
+        thumbUrls={{ p1: 'blob:1', p2: 'blob:2' }}
         albums={[]}
         onChangeIndex={vi.fn()}
         onClose={vi.fn()}
@@ -173,13 +173,24 @@ describe('Batch 2: ImmersiveViewer 3D hint 2s auto-hide', () => {
       />
     );
 
+    // Adjacent slide carries the same framing class/shadow as active PhotoCard3D
+    const nextSlide = container.querySelector('[data-adjacent-slide="p2"]');
+    expect(nextSlide?.querySelector('.frame-borderless')).toBeTruthy();
+
+    // Bottom EXIF plaque shows only focal, aperture, shutter, ISO (no resolution/MB)
+    const plaqueRow2 = container.querySelector('.plaque-row-2');
+    expect(plaqueRow2?.textContent).toContain('35mm');
+    expect(plaqueRow2?.textContent).toContain('f/1.8');
+    expect(plaqueRow2?.textContent).toContain('1/120s');
+    expect(plaqueRow2?.textContent).toContain('ISO 1600');
+    expect(plaqueRow2?.textContent).not.toContain('1600×1200');
+    expect(plaqueRow2?.textContent).not.toContain('MB');
+
+    // Entering Flip3D or flipping face never renders the orange top hint pill
     fireEvent.click(screen.getByRole('button', { name: /3D 把玩/ }));
-    expect(screen.getByText(/3D 把玩 · 任意位置左右拖动翻转/)).toBeTruthy();
-
-    act(() => {
-      vi.advanceTimersByTime(2100);
-    });
-
     expect(screen.queryByText(/3D 把玩 · 任意位置左右拖动翻转/)).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: /翻面/ }));
+    expect(screen.queryByText(/任意位置左右拖动翻转/)).toBeNull();
   });
 });

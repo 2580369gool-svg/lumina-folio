@@ -490,7 +490,7 @@ export function App({ fsOverride, previewOverride }: AppProps) {
                 ? 'spectrum'
                 : 'gallery'
         }
-        chromeHidden={chromeHidden && activeTab !== 'map'}
+        chromeHidden={activeViewerIndex >= 0 || (chromeHidden && activeTab !== 'map')}
         hasPhotos={store.snapshot.photos.length > 0}
         onGoGallery={() => {
           setSpectrumOpen(false);
