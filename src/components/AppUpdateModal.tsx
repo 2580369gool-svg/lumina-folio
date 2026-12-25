@@ -1,6 +1,6 @@
-import { Download, Sparkles, X } from 'lucide-react';
+import { Download, FileText, Sparkles, X } from 'lucide-react';
 import { triggerLightHaptic } from '../media/haptics';
-import type { ReleaseUpdateInfo } from '../state/app-updater';
+import { parseReleaseNotes, type ReleaseUpdateInfo } from '../state/app-updater';
 import { useBackHandler } from '../state/back-stack';
 import { useScrollLock } from '../state/scroll-lock';
 
@@ -13,6 +13,13 @@ interface AppUpdateModalProps {
   errorMessage?: string | null;
   onUpdateNow: () => void;
   onClose: () => void;
+}
+
+function formatPublishedDate(iso?: string): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`;
 }
 
 export function AppUpdateModal({
@@ -31,6 +38,8 @@ export function AppUpdateModal({
   if (!open || !release) return null;
 
   const sizeMb = release.apkSize > 0 ? `${(release.apkSize / (1024 * 1024)).toFixed(1)} MB` : '';
+  const dateText = formatPublishedDate(release.publishedAt);
+  const parsed = parseReleaseNotes(release.releaseNotes);
 
   return (
     <div
@@ -44,7 +53,7 @@ export function AppUpdateModal({
     >
       <div
         className="modal-card lg-sheet anim-modal"
-        style={{ maxWidth: 380, padding: 16 }}
+        style={{ maxWidth: 388, padding: 16 }}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="sheet-title" style={{ flexShrink: 0, marginBottom: 10 }}>
@@ -66,11 +75,20 @@ export function AppUpdateModal({
           <span style={{ color: 'var(--text-secondary)' }}>
             v{currentVersion} → <strong style={{ color: 'var(--accent-gold)' }}>{release.tagName}</strong>
           </span>
-          {sizeMb && (
-            <span style={{ color: 'var(--text-muted)', fontFamily: "'JetBrains Mono', monospace" }}>
-              {sizeMb}
-            </span>
-          )}
+          <span style={{ color: 'var(--text-muted)', fontFamily: "'JetBrains Mono', monospace", fontSize: '0.7rem' }}>
+            {[dateText, sizeMb].filter(Boolean).join(' · ')}
+          </span>
+        </div>
+
+        <div
+          className="row-between"
+          style={{ marginBottom: 6, fontSize: '0.72rem', color: 'var(--text-muted)' }}
+        >
+          <span className="row" style={{ gap: 4 }}>
+            <FileText size={12} color="var(--accent-gold)" />
+            <span>本次更新说明</span>
+          </span>
+          <span>覆盖安装不丢数据</span>
         </div>
 
         <div
@@ -78,16 +96,45 @@ export function AppUpdateModal({
           style={{
             padding: '10px 12px',
             borderRadius: 14,
-            maxHeight: 200,
+            maxHeight: 220,
             overflowY: 'auto',
-            fontSize: '0.78rem',
+            fontSize: '0.77rem',
             lineHeight: 1.6,
             color: 'var(--text-secondary)',
-            whiteSpace: 'pre-wrap',
             marginBottom: 12,
           }}
         >
-          {release.releaseNotes || '优化应用稳定性与交互细节，推荐立即覆盖安装（完整保留现有原图馆藏）。'}
+          {parsed.headline && (
+            <div style={{ fontWeight: 600, color: 'var(--text-primary)', marginBottom: 6 }}>
+              {parsed.headline}
+            </div>
+          )}
+          {parsed.items.length > 0 ? (
+            <ul style={{ listStyle: 'none', display: 'flex', flexDirection: 'column', gap: 6 }}>
+              {parsed.items.map((item, idx) => (
+                <li key={idx} style={{ display: 'flex', alignItems: 'flex-start', gap: 6 }}>
+                  <span
+                    style={{
+                      width: 5,
+                      height: 5,
+                      borderRadius: '50%',
+                      background: 'var(--accent-gold)',
+                      marginTop: 7,
+                      flexShrink: 0,
+                    }}
+                  />
+                  <span>
+                    {item.lead && (
+                      <strong style={{ color: 'var(--text-primary)' }}>{item.lead}：</strong>
+                    )}
+                    {item.text}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <div>优化应用稳定性与交互细节，推荐立即覆盖安装（完整保留现有馆藏）。</div>
+          )}
         </div>
 
         {downloading && (

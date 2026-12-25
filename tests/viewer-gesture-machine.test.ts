@@ -56,25 +56,29 @@ describe('Viewer Gesture Machine (Feel A + ColorOS 17 adaptation)', () => {
     expect(snapped.sideEffect).toBe('HAPTIC_FLIP_SNAP');
   });
 
-  it('locks both photo swipe and 3D flip whenever zoomScale > 1.05 (ZoomRaw) and resets cleanly on double tap', () => {
+  it('disables pinch-zoom and double-tap zoom cleanly so viewer stays in Browse1X at 1x scale', () => {
     const s0 = createInitialViewerState();
-    const { state: sZoom } = transitionViewerGesture(s0, { type: 'PINCH_ZOOM', scale: 2.4 });
-    expect(sZoom.mode).toBe('ZoomRaw');
+    const { state: afterPinch } = transitionViewerGesture(s0, { type: 'PINCH_ZOOM', scale: 2.4 });
+    expect(afterPinch.mode).toBe('Browse1X');
+    expect(afterPinch.zoomScale).toBe(1);
 
-    const swipeAttempt = transitionViewerGesture(sZoom, {
+    const { state: afterDoubleTap } = transitionViewerGesture(afterPinch, {
+      type: 'DOUBLE_TAP_RESET',
+    });
+    expect(afterDoubleTap.mode).toBe('Browse1X');
+    expect(afterDoubleTap.zoomScale).toBe(1);
+
+    // Swipe and 3D flip remain fully functional
+    const swipe = transitionViewerGesture(afterDoubleTap, {
       type: 'SWIPE_END',
       startX: 200,
       deltaX: -150,
       viewportWidth: 424,
     });
-    expect(swipeAttempt.sideEffect).toBeUndefined();
+    expect(swipe.sideEffect).toBe('NEXT_PHOTO');
 
-    const flipAttempt = transitionViewerGesture(sZoom, { type: 'QUICK_FLIP_180' });
-    expect(flipAttempt.state.rotationY).toBe(0);
-    expect(flipAttempt.state.mode).toBe('ZoomRaw');
-
-    const reset = transitionViewerGesture(sZoom, { type: 'DOUBLE_TAP_RESET' });
-    expect(reset.state.mode).toBe('Browse1X');
-    expect(reset.state.zoomScale).toBe(1);
+    const flip = transitionViewerGesture(afterDoubleTap, { type: 'QUICK_FLIP_180' });
+    expect(flip.state.rotationY).toBe(180);
+    expect(flip.state.mode).toBe('Flip3D');
   });
 });

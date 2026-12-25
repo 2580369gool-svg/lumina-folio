@@ -5,7 +5,6 @@ import '@fontsource/cormorant-garamond/600-italic.css';
 import '@fontsource/jetbrains-mono/500.css';
 import '@fontsource/noto-serif-sc/400.css';
 import '@fontsource/noto-serif-sc/700.css';
-import 'leaflet/dist/leaflet.css';
 import 'lxgw-wenkai-webfont/lxgwwenkai-regular.css';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';

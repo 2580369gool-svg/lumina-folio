@@ -202,7 +202,7 @@ export function GalleryViews({
 
   const renderMasonryCard = (photo: PhotoItem, colIdx: number) => {
     const url = thumbUrls[photo.id];
-    const cleanTitle = sanitizeImportedTitle(photo.backNote.title);
+    const cleanTitle = sanitizeImportedTitle(photo.backNote.title, photo.fileName);
     const eager = colIdx < 8;
 
     return (
@@ -384,7 +384,7 @@ export function GalleryViews({
                   {url && (
                     <img
                       src={url}
-                      alt={sanitizeImportedTitle(photo.backNote.title) || photo.collectionNumber}
+                      alt={sanitizeImportedTitle(photo.backNote.title, photo.fileName) || photo.collectionNumber}
                       draggable={false}
                     />
                   )}
@@ -396,7 +396,7 @@ export function GalleryViews({
           {photos[safeDeckIdx] && (
             <div className="deck-meta">
               <h3>
-                {sanitizeImportedTitle(photos[safeDeckIdx].backNote.title) ||
+                {sanitizeImportedTitle(photos[safeDeckIdx].backNote.title, photos[safeDeckIdx].fileName) ||
                   photos[safeDeckIdx].collectionNumber}
               </h3>
               <p>

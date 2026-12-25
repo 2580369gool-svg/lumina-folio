@@ -95,7 +95,7 @@ export function PhotoCard3D({
   );
   const glareOpacity = Number((tiltIntensity * 0.24).toFixed(3));
   const note = photo.backNote;
-  const cleanTitle = sanitizeImportedTitle(note.title);
+  const cleanTitle = sanitizeImportedTitle(note.title, photo.fileName);
   const resolvedInk = note.inkColor === 'ambient' ? photo.palette[0] || '#FDE68A' : note.inkColor;
   const focalLabel = getPhotoFocalLabel(photo);
   const dateStr = formatCaptureDate(photo.capturedAt ?? photo.importedAt);

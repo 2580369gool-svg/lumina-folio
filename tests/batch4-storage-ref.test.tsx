@@ -185,8 +185,8 @@ describe('Batch 4: Dual Storage Mode (Legacy Local Copy + Lightweight URI Ref)',
       />
     );
 
-    expect(screen.getByText('暗房设置 · 权限与存储')).toBeTruthy();
-    expect(screen.getByText(/已为手机节省约 98\.00 MB/)).toBeTruthy();
+    expect(screen.getByText('设置')).toBeTruthy();
+    expect(screen.getByText(/已省约 98\.00 MB/)).toBeTruthy();
     expect(screen.queryByText(/一键本地无损备份包/)).toBeNull();
     expect(screen.queryByText(/导出无损备份包/)).toBeNull();
     expect(screen.queryByText(/选择备份包恢复/)).toBeNull();

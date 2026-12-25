@@ -18,7 +18,6 @@ import {
   Volume2,
   VolumeX,
   X,
-  ZoomIn,
 } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { triggerFlipSnapHaptic, triggerLightHaptic, triggerLivePhotoHaptic } from '../media/haptics';
@@ -27,7 +26,6 @@ import { luminaMediaBridge } from '../native/lumina-media';
 import { useBackHandler } from '../state/back-stack';
 import { useScrollLock } from '../state/scroll-lock';
 import {
-  computeFocalZoomPan,
   createInitialViewerState,
   isInColorOsEdgeGuard,
   isShowingBackFace,
@@ -59,7 +57,7 @@ interface ImmersiveViewerProps {
   palettes?: Record<string, PhotoPaletteEntry>;
   onChangeIndex: (nextIndex: number) => void;
   onClose: () => void;
-  onLoadOriginalUrl: (photo: PhotoItem) => Promise<string>;
+  onLoadOriginalUrl?: (photo: PhotoItem) => Promise<string>;
   onLoadLiveVideoUrl?: (photo: PhotoItem) => Promise<string>;
   onUpdateMeta: (
     photoId: string,
@@ -67,7 +65,6 @@ interface ImmersiveViewerProps {
   ) => Promise<void>;
   onUpdateNote: (photoId: string, patch: Partial<BackSideNote>) => Promise<void>;
   onDeletePhoto: (photoId: string) => Promise<void>;
-  onOpenPhotoOnMap?: (photo: PhotoItem, pickMode: boolean) => void;
   onCopyColorHex?: (hex: string) => void;
   onExploreSimilarColor?: (family: ColorFamily) => void;
   onRelinkOriginal?: (photo: PhotoItem) => void;
@@ -83,12 +80,10 @@ export function ImmersiveViewer({
   palettes,
   onChangeIndex,
   onClose,
-  onLoadOriginalUrl,
   onLoadLiveVideoUrl,
   onUpdateMeta,
   onUpdateNote,
   onDeletePhoto,
-  onOpenPhotoOnMap,
   onCopyColorHex,
   onExploreSimilarColor,
   onRelinkOriginal,
@@ -102,8 +97,6 @@ export function ImmersiveViewer({
   const gStateRef = useRef(gState);
   gStateRef.current = gState;
 
-  const [rawUrl, setRawUrl] = useState<string | null>(null);
-  const [rawReady, setRawReady] = useState(false);
   const [liveVideoUrl, setLiveVideoUrl] = useState<string | null>(null);
   const [playingLive, setPlayingLive] = useState(false);
   const [liveMuted, setLiveMuted] = useState(false);
@@ -125,24 +118,19 @@ export function ImmersiveViewer({
   const [missingDismissedId, setMissingDismissedId] = useState<string | null>(null);
   const [originalMissingNow, setOriginalMissingNow] = useState(false);
 
-  // High-frequency 120Hz Direct-DOM Refs (0 React re-renders during drag/pinch/swipe!)
+  // High-frequency 120Hz Direct-DOM Refs (0 React re-renders during drag/swipe!)
   const stageRef = useRef<HTMLDivElement | null>(null);
   const heroWrapRef = useRef<HTMLDivElement | null>(null);
   const carouselTrackRef = useRef<HTMLDivElement | null>(null);
   const slabRef = useRef<HTMLDivElement | null>(null);
   const glareRef = useRef<HTMLDivElement | null>(null);
-  const zoomLayerRef = useRef<HTMLDivElement | null>(null);
 
-  const liveZoomRef = useRef({ scale: 1, panX: 0, panY: 0 });
   const live3dRef = useRef({ rotY: 0, rotX: 0 });
-  const isGesturingRef = useRef(false);
   const activePhotoIdRef = useRef<string | undefined>(photo?.id);
   activePhotoIdRef.current = photo?.id;
   const pendingSwipeIndexRef = useRef<number | null>(null);
   const didTriggerLongPressLiveRef = useRef(false);
-  const rawDecodeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const longPressLiveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const singleTapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const swipeCommitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const closeHeroTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const openHeroTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -159,8 +147,6 @@ export function ImmersiveViewer({
     moved: boolean;
     time: number;
   } | null>(null);
-  const activeTouchesRef = useRef<Map<number, { x: number; y: number }>>(new Map());
-  const pinchPrevRef = useRef<{ dist: number; midX: number; midY: number } | null>(null);
 
   useScrollLock(true);
 
@@ -296,9 +282,7 @@ export function ImmersiveViewer({
   useBackHandler(
     !confirmDeleteOpen && !exifOpen && !editingBack && Boolean(photo),
     () => {
-      if (gStateRef.current.mode === 'ZoomRaw') {
-        resetZoomSmoothly();
-      } else if (gStateRef.current.mode === 'Flip3D' || isShowingBackFace(gStateRef.current.rotationY)) {
+      if (gStateRef.current.mode === 'Flip3D' || isShowingBackFace(gStateRef.current.rotationY)) {
         dispatch({ type: 'EXIT_3D_MODE' });
       } else {
         triggerAnimatedClose();
@@ -413,8 +397,6 @@ export function ImmersiveViewer({
 
   useEffect(() => {
     return () => {
-      if (singleTapTimerRef.current) clearTimeout(singleTapTimerRef.current);
-      if (rawDecodeTimerRef.current) clearTimeout(rawDecodeTimerRef.current);
       if (longPressLiveTimerRef.current) clearTimeout(longPressLiveTimerRef.current);
       if (swipeCommitTimerRef.current) clearTimeout(swipeCommitTimerRef.current);
       if (closeHeroTimerRef.current) clearTimeout(closeHeroTimerRef.current);
@@ -437,15 +419,6 @@ export function ImmersiveViewer({
     return () => document.removeEventListener('visibilitychange', onVisibilityChange);
   }, []);
 
-  // Revoke transient per-viewer blob URLs on replacement or unmount
-  useEffect(() => {
-    return () => {
-      if (rawUrl && rawUrl.startsWith('blob:') && rawUrl !== thumbUrls[photo?.id ?? '']) {
-        URL.revokeObjectURL(rawUrl);
-      }
-    };
-  }, [rawUrl, photo?.id, thumbUrls]);
-
   useEffect(() => {
     return () => {
       if (liveVideoUrl && liveVideoUrl.startsWith('blob:')) {
@@ -456,10 +429,6 @@ export function ImmersiveViewer({
 
   // Reset per-photo state synchronously on photo switch so 3-slide carousel & 3D slab never flash!
   useLayoutEffect(() => {
-    if (rawDecodeTimerRef.current) {
-      clearTimeout(rawDecodeTimerRef.current);
-      rawDecodeTimerRef.current = null;
-    }
     if (swipeCommitTimerRef.current) {
       clearTimeout(swipeCommitTimerRef.current);
       swipeCommitTimerRef.current = null;
@@ -480,11 +449,8 @@ export function ImmersiveViewer({
     }
     const next = transitionViewerGesture(gStateRef.current, { type: 'PHOTO_CHANGED' }).state;
     gStateRef.current = next;
-    liveZoomRef.current = { scale: 1, panX: 0, panY: 0 };
     live3dRef.current = { rotY: 0, rotX: 0 };
     setGState(next);
-    setRawUrl(null);
-    setRawReady(false);
     setPlayingLive(false);
     setLiveVideoUrl(null);
     setConfirmDeleteOpen(false);
@@ -492,65 +458,7 @@ export function ImmersiveViewer({
     void luminaMediaBridge.cleanupTempViewerCache();
   }, [photo?.id]);
 
-  // Deferred 50MP High-Res Original Decode with strict photo-ID & mode race guard
-  const scheduleDeferredRawDecode = () => {
-    if (rawDecodeTimerRef.current) clearTimeout(rawDecodeTimerRef.current);
-    const targetPhoto = photo;
-    if (!targetPhoto) return;
-    const expectedId = targetPhoto.id;
-    rawDecodeTimerRef.current = setTimeout(() => {
-      if (
-        activePhotoIdRef.current !== expectedId ||
-        gStateRef.current.mode !== 'ZoomRaw' ||
-        isGesturingRef.current
-      ) {
-        return;
-      }
-      void onLoadOriginalUrl(targetPhoto).then((u) => {
-        if (!u) {
-          if (
-            activePhotoIdRef.current === expectedId &&
-            getPhotoStorageMode(targetPhoto) === 'uri_ref'
-          ) {
-            setOriginalMissingNow(true);
-          }
-          return;
-        }
-        if (activePhotoIdRef.current !== expectedId || gStateRef.current.mode !== 'ZoomRaw') {
-          if (u.startsWith('blob:')) URL.revokeObjectURL(u);
-          return;
-        }
-        setOriginalMissingNow(false);
-        const preImg = new Image();
-        preImg.src = u;
-        const commit = () => {
-          if (activePhotoIdRef.current !== expectedId || gStateRef.current.mode !== 'ZoomRaw') {
-            if (u.startsWith('blob:')) URL.revokeObjectURL(u);
-            return;
-          }
-          setRawUrl(u);
-          setRawReady(true);
-        };
-        if (typeof preImg.decode === 'function') {
-          preImg.decode().then(commit).catch(commit);
-        } else {
-          preImg.onload = commit;
-          preImg.onerror = commit;
-        }
-      });
-    }, 180);
-  };
-
   if (!photo) return null;
-
-  const applyZoomDom = (scale: number, panX: number, panY: number, animated: boolean) => {
-    liveZoomRef.current = { scale, panX, panY };
-    const el = zoomLayerRef.current;
-    if (el) {
-      el.style.transition = animated ? 'transform 0.24s cubic-bezier(0.22, 1, 0.36, 1)' : 'none';
-      el.style.transform = `translate3d(${panX}px, ${panY}px, 0) scale(${scale})`;
-    }
-  };
 
   const apply3dDom = (rotY: number, rotX: number, animated: boolean) => {
     live3dRef.current = { rotY, rotX };
@@ -569,18 +477,6 @@ export function ImmersiveViewer({
     }
   };
 
-  const resetZoomSmoothly = () => {
-    if (rawDecodeTimerRef.current) {
-      clearTimeout(rawDecodeTimerRef.current);
-      rawDecodeTimerRef.current = null;
-    }
-    const res = transitionViewerGesture(gStateRef.current, { type: 'PINCH_ZOOM', scale: 1 });
-    gStateRef.current = res.state;
-    liveZoomRef.current = { scale: 1, panX: 0, panY: 0 };
-    setRawReady(false);
-    setGState(res.state);
-  };
-
   const dispatch = (event: ViewerGestureEvent) => {
     if (reset3dZeroTimerRef.current) {
       clearTimeout(reset3dZeroTimerRef.current);
@@ -589,11 +485,6 @@ export function ImmersiveViewer({
     const prevRotY = gStateRef.current.rotationY;
     const res = transitionViewerGesture(gStateRef.current, event);
     gStateRef.current = res.state;
-    liveZoomRef.current = {
-      scale: res.state.zoomScale,
-      panX: res.state.panX,
-      panY: res.state.panY,
-    };
     live3dRef.current = { rotY: res.state.rotationY, rotX: res.state.rotationX };
     setGState(res.state);
 
@@ -622,12 +513,6 @@ export function ImmersiveViewer({
           normalizeNow();
         }
       }
-    }
-
-    if (res.state.mode === 'ZoomRaw') {
-      scheduleDeferredRawDecode();
-    } else {
-      setRawReady(false);
     }
 
     if (res.sideEffect === 'HAPTIC_FLIP_SNAP') {
@@ -669,7 +554,7 @@ export function ImmersiveViewer({
   const openBackEditor = () => {
     setDraftNote({
       ...photo.backNote,
-      title: sanitizeImportedTitle(photo.backNote.title),
+      title: sanitizeImportedTitle(photo.backNote.title, photo.fileName),
     });
     setEditingBack(true);
   };
@@ -683,15 +568,6 @@ export function ImmersiveViewer({
     }
   };
 
-  const getTwoFingerMetrics = () => {
-    const pts = Array.from(activeTouchesRef.current.values());
-    if (pts.length < 2) return null;
-    const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
-    const midX = (pts[0].x + pts[1].x) / 2;
-    const midY = (pts[0].y + pts[1].y) / 2;
-    return { dist, midX, midY };
-  };
-
   const clearLongPressLive = () => {
     if (longPressLiveTimerRef.current) {
       clearTimeout(longPressLiveTimerRef.current);
@@ -702,42 +578,11 @@ export function ImmersiveViewer({
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if ((e.target as HTMLElement).closest('button')) return;
     if (heroPhase !== 'idle') return;
+    if (e.isPrimary === false) return;
     // If a rapid swipe transition was mid-flight, commit it immediately so fast swipes never stutter or bounce back
     flushPendingSwipe();
     didTriggerLongPressLiveRef.current = false;
     const vw = window.innerWidth || 360;
-    activeTouchesRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
-
-    if (activeTouchesRef.current.size >= 2) {
-      clearLongPressLive();
-      if (singleTapTimerRef.current) {
-        clearTimeout(singleTapTimerRef.current);
-        singleTapTimerRef.current = null;
-      }
-      isGesturingRef.current = true;
-      if (carouselTrackRef.current) {
-        carouselTrackRef.current.style.transition = 'none';
-        carouselTrackRef.current.style.transform = 'translate3d(0, 0, 0)';
-      }
-      const m = getTwoFingerMetrics();
-      pinchPrevRef.current = m;
-      pointerStartRef.current = null;
-
-      // Immediately mount ZoomRaw DOM container if pinching on front face so frame 1 is 120Hz!
-      if (!isShowingBackFace(gStateRef.current.rotationY) && gStateRef.current.mode !== 'ZoomRaw') {
-        const nextSt = {
-          ...gStateRef.current,
-          mode: 'ZoomRaw' as const,
-          zoomScale: Math.max(1.01, liveZoomRef.current.scale),
-          rotationY: 0,
-          rotationX: 0,
-          baseRotationY: 0,
-        };
-        gStateRef.current = nextSt;
-        setGState(nextSt);
-      }
-      return;
-    }
 
     if (isInColorOsEdgeGuard(e.clientX, vw)) {
       pointerStartRef.current = null;
@@ -750,7 +595,6 @@ export function ImmersiveViewer({
       // Synthetic test events
     }
 
-    isGesturingRef.current = true;
     const now = Date.now();
     pointerStartRef.current = {
       id: e.pointerId,
@@ -781,39 +625,6 @@ export function ImmersiveViewer({
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (activeTouchesRef.current.has(e.pointerId)) {
-      activeTouchesRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    }
-
-    // 1. 120Hz Direct-DOM 2-Finger Focal Pinch-Zoom
-    if (activeTouchesRef.current.size >= 2) {
-      clearLongPressLive();
-      if (isShowingBackFace(gStateRef.current.rotationY)) return;
-      const m = getTwoFingerMetrics();
-      const prev = pinchPrevRef.current;
-      if (m && prev && prev.dist > 4 && m.dist > 4) {
-        const rect = stageRef.current?.getBoundingClientRect();
-        const cx = rect ? rect.left + rect.width / 2 : (window.innerWidth || 360) / 2;
-        const cy = rect ? rect.top + rect.height / 2 : (window.innerHeight || 785) / 2;
-        const nextScale = liveZoomRef.current.scale * (m.dist / prev.dist);
-        const computed = computeFocalZoomPan({
-          prevScale: liveZoomRef.current.scale,
-          nextScale,
-          prevPanX: liveZoomRef.current.panX,
-          prevPanY: liveZoomRef.current.panY,
-          focalOffsetX: m.midX - cx,
-          focalOffsetY: m.midY - cy,
-          deltaMidX: m.midX - prev.midX,
-          deltaMidY: m.midY - prev.midY,
-          stageW: stageBox.w || 360,
-          stageH: stageBox.h || 520,
-        });
-        applyZoomDom(computed.scale, computed.panX, computed.panY, false);
-      }
-      pinchPrevRef.current = m;
-      return;
-    }
-
     const start = pointerStartRef.current;
     if (!start || start.id !== e.pointerId) return;
 
@@ -834,7 +645,7 @@ export function ImmersiveViewer({
     const cur = gStateRef.current;
     const onBackFace = isShowingBackFace(cur.baseRotationY);
 
-    // 2. 120Hz Direct-DOM 3D Card Rotation (Front or Back face anywhere on card!)
+    // 1. 120Hz Direct-DOM 3D Card Rotation (Front or Back face anywhere on card!)
     if (cur.mode === 'Flip3D' || onBackFace) {
       const rotY = cur.baseRotationY + dx * 0.86;
       const rotX = Math.max(-15, Math.min(15, -dy * 0.12));
@@ -843,29 +654,7 @@ export function ImmersiveViewer({
       return;
     }
 
-    // 3. 120Hz Direct-DOM Single-Finger Pan in ZoomRaw
-    if (cur.mode === 'ZoomRaw') {
-      const stepDx = e.clientX - start.x;
-      const stepDy = e.clientY - start.y;
-      start.x = e.clientX;
-      start.y = e.clientY;
-      const computed = computeFocalZoomPan({
-        prevScale: liveZoomRef.current.scale,
-        nextScale: liveZoomRef.current.scale,
-        prevPanX: liveZoomRef.current.panX,
-        prevPanY: liveZoomRef.current.panY,
-        focalOffsetX: 0,
-        focalOffsetY: 0,
-        deltaMidX: stepDx,
-        deltaMidY: stepDy,
-        stageW: stageBox.w || 360,
-        stageH: stageBox.h || 520,
-      });
-      applyZoomDom(computed.scale, computed.panX, computed.panY, false);
-      return;
-    }
-
-    // 4. 120Hz Direct-DOM Native-Album 1:1 3-Slide Horizontal Carousel Track
+    // 2. 120Hz Direct-DOM Native-Album 1:1 3-Slide Horizontal Carousel Track
     if (cur.mode === 'Browse1X' && carouselTrackRef.current) {
       const atFirstEdge = currentIndex === 0 && dx > 0;
       const atLastEdge = currentIndex === photos.length - 1 && dx < 0;
@@ -877,8 +666,6 @@ export function ImmersiveViewer({
 
   const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
     clearLongPressLive();
-    const hadMultiTouch = activeTouchesRef.current.size >= 2;
-    activeTouchesRef.current.delete(e.pointerId);
 
     try {
       if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
@@ -886,43 +673,6 @@ export function ImmersiveViewer({
       }
     } catch {
       // Synthetic test events
-    }
-
-    // Review Focus #4: 2 -> 1 finger transition seamlessly re-anchors single-finger pan without jumping!
-    if (hadMultiTouch && activeTouchesRef.current.size === 1) {
-      pinchPrevRef.current = null;
-      const [remId, remPt] = Array.from(activeTouchesRef.current.entries())[0];
-      const now = Date.now();
-      pointerStartRef.current = {
-        id: remId,
-        x: remPt.x,
-        y: remPt.y,
-        lastX: remPt.x,
-        lastTime: now,
-        vx: 0,
-        moved: true,
-        time: now,
-      };
-      return;
-    }
-
-    if (activeTouchesRef.current.size === 0) {
-      pinchPrevRef.current = null;
-      isGesturingRef.current = false;
-    }
-
-    // Commit pinch-zoom state when fingers lift
-    if (gStateRef.current.mode === 'ZoomRaw' && hadMultiTouch) {
-      const { scale, panX, panY } = liveZoomRef.current;
-      if (scale <= 1.05) {
-        resetZoomSmoothly();
-      } else {
-        const synced = { ...gStateRef.current, zoomScale: scale, panX, panY };
-        gStateRef.current = synced;
-        setGState(synced);
-        scheduleDeferredRawDecode();
-      }
-      return;
     }
 
     const start = pointerStartRef.current;
@@ -942,36 +692,11 @@ export function ImmersiveViewer({
     const vw = window.innerWidth || 360;
 
     if (!start.moved) {
-      if (singleTapTimerRef.current) {
-        clearTimeout(singleTapTimerRef.current);
-        singleTapTimerRef.current = null;
-        const rect = stageRef.current?.getBoundingClientRect();
-        const fx = rect ? e.clientX - (rect.left + rect.width / 2) : 0;
-        const fy = rect ? e.clientY - (rect.top + rect.height / 2) : 0;
-        dispatch({ type: 'DOUBLE_TAP_RESET', focalOffsetX: fx, focalOffsetY: fy });
-      } else {
-        singleTapTimerRef.current = setTimeout(() => {
-          singleTapTimerRef.current = null;
-          dispatch({ type: 'TAP_STAGE' });
-        }, 210);
-      }
+      dispatch({ type: 'TAP_STAGE' });
       return;
     }
 
     const cur = gStateRef.current;
-    if (cur.mode === 'ZoomRaw') {
-      const { scale, panX, panY } = liveZoomRef.current;
-      if (scale <= 1.05) {
-        resetZoomSmoothly();
-      } else {
-        const synced = { ...cur, zoomScale: scale, panX, panY };
-        gStateRef.current = synced;
-        setGState(synced);
-        scheduleDeferredRawDecode();
-      }
-      return;
-    }
-
     if (cur.mode === 'Flip3D' || isShowingBackFace(cur.baseRotationY)) {
       const res = transitionViewerGesture(cur, { type: 'DRAG_3D_END', velocityX: start.vx });
       gStateRef.current = res.state;
@@ -1038,7 +763,7 @@ export function ImmersiveViewer({
 
   const thumbUrl = thumbUrls[photo.id] || '';
   const displayFocalLabel = getPhotoFocalLabel(displayPhoto);
-  const cleanTitle = sanitizeImportedTitle(displayPhoto.backNote.title);
+  const cleanTitle = sanitizeImportedTitle(displayPhoto.backNote.title, displayPhoto.fileName);
   const cameraHeadline =
     cleanTitle ||
     [displayPhoto.exif.model, displayPhoto.exif.lensModel].filter(Boolean).join(' · ') ||
@@ -1228,18 +953,10 @@ export function ImmersiveViewer({
               </div>
             )}
 
-          {gState.mode === 'ZoomRaw' && (
-            <div className="mode-hint lg-surface">
-              <ZoomIn size={13} color="#7dd3fc" />
-              <span>
-                {rawReady ? '100% 原图已就绪' : '高清焦点缩放'} ({gState.zoomScale.toFixed(1)}x) · 双击复位
-              </span>
-            </div>
-          )}
         </div>
       </div>
 
-      {/* ==================== DEDICATED 120HZ STAGE (SINGLE-TRACK FLIP + 3-SLIDE TRACK + FOCAL ZOOM) ==================== */}
+      {/* ==================== DEDICATED 120HZ STAGE (SINGLE-TRACK FLIP + 3-SLIDE TRACK) ==================== */}
       <div
         ref={stageRef}
         className={`viewer-center-stage ${heroPhase !== 'idle' ? 'is-hero-animating' : ''}`}
@@ -1247,12 +964,6 @@ export function ImmersiveViewer({
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}
-        onWheel={(e) => {
-          if (onBack) return;
-          const delta = e.deltaY < 0 ? 0.35 : -0.35;
-          const next = Math.max(1, Math.min(5, liveZoomRef.current.scale + delta));
-          dispatch({ type: 'PINCH_ZOOM', scale: next });
-        }}
       >
         <div
           ref={heroWrapRef}
@@ -1267,98 +978,53 @@ export function ImmersiveViewer({
             willChange: heroPhase !== 'idle' ? 'transform' : 'auto',
           }}
         >
-          {gState.mode === 'ZoomRaw' ? (
-            <div
-              ref={zoomLayerRef}
-              style={{
-                position: 'relative',
-                maxWidth: '100%',
-                maxHeight: '100%',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                transform: `translate3d(${gState.panX}px, ${gState.panY}px, 0) scale(${gState.zoomScale})`,
-                willChange: 'transform',
-              }}
-            >
-              <img
-                src={thumbUrl}
-                alt={cleanTitle || photo.collectionNumber}
-                draggable={false}
-                style={{
-                  maxWidth: cardMaxW,
-                  maxHeight: cardMaxH,
-                  objectFit: 'contain',
-                  display: 'block',
-                  pointerEvents: 'none',
-                }}
-              />
-              {rawReady && rawUrl && (
-                <img
-                  src={rawUrl}
-                  alt=""
-                  draggable={false}
-                  style={{
-                    position: 'absolute',
-                    inset: 0,
-                    width: '100%',
-                    height: '100%',
-                    objectFit: 'contain',
-                    pointerEvents: 'none',
-                    animation: 'fadeIn 0.2s ease both',
-                  }}
-                />
-              )}
-            </div>
-          ) : (
-            <div
-              ref={carouselTrackRef}
-              style={{
-                position: 'relative',
-                width: '100%',
-                height: '100%',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                willChange: 'transform',
-              }}
-            >
-              {/* Adjacent Previous Slide for 1:1 Native-Album Swipe (Hidden during Hero Open/Close) */}
-              {heroPhase === 'idle' && prevPhoto && gState.mode === 'Browse1X' && !onBack &&
-                renderAdjacentSlide(prevPhoto, -slideOffsetPx)}
+          <div
+            ref={carouselTrackRef}
+            style={{
+              position: 'relative',
+              width: '100%',
+              height: '100%',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              willChange: 'transform',
+            }}
+          >
+            {/* Adjacent Previous Slide for 1:1 Native-Album Swipe (Hidden during Hero Open/Close) */}
+            {heroPhase === 'idle' && prevPhoto && gState.mode === 'Browse1X' && !onBack &&
+              renderAdjacentSlide(prevPhoto, -slideOffsetPx)}
 
-              {/* Active Center 3D Dual-Sided Photo Slab */}
-              <PhotoCard3D
-                photo={photo}
-                displayUrl={thumbUrl}
-                rotationY={gState.rotationY}
-                rotationX={gState.rotationX}
-                maxWidthPx={cardMaxW}
-                maxHeightPx={cardMaxH}
-                slabRef={slabRef}
-                glareRef={glareRef}
-                liveVideoUrl={liveVideoUrl}
-                playingLive={playingLive}
-                liveMuted={liveMuted}
-                onLiveEnded={() => setPlayingLive(false)}
-                onEditBackNote={openBackEditor}
-                paletteEntry={palettes?.[photo.id]}
-                onCopyColorHex={onCopyColorHex}
-                onExploreSimilarColor={
-                  onExploreSimilarColor
-                    ? (family) => {
-                        onClose();
-                        onExploreSimilarColor(family);
-                      }
-                    : undefined
-                }
-              />
+            {/* Active Center 3D Dual-Sided Photo Slab */}
+            <PhotoCard3D
+              photo={photo}
+              displayUrl={thumbUrl}
+              rotationY={gState.rotationY}
+              rotationX={gState.rotationX}
+              maxWidthPx={cardMaxW}
+              maxHeightPx={cardMaxH}
+              slabRef={slabRef}
+              glareRef={glareRef}
+              liveVideoUrl={liveVideoUrl}
+              playingLive={playingLive}
+              liveMuted={liveMuted}
+              onLiveEnded={() => setPlayingLive(false)}
+              onEditBackNote={openBackEditor}
+              paletteEntry={palettes?.[photo.id]}
+              onCopyColorHex={onCopyColorHex}
+              onExploreSimilarColor={
+                onExploreSimilarColor
+                  ? (family) => {
+                      onClose();
+                      onExploreSimilarColor(family);
+                    }
+                  : undefined
+              }
+            />
 
-              {/* Adjacent Next Slide for 1:1 Native-Album Swipe (Hidden during Hero Open/Close) */}
-              {heroPhase === 'idle' && nextPhoto && gState.mode === 'Browse1X' && !onBack &&
-                renderAdjacentSlide(nextPhoto, slideOffsetPx)}
-            </div>
-          )}
+            {/* Adjacent Next Slide for 1:1 Native-Album Swipe (Hidden during Hero Open/Close) */}
+            {heroPhase === 'idle' && nextPhoto && gState.mode === 'Browse1X' && !onBack &&
+              renderAdjacentSlide(nextPhoto, slideOffsetPx)}
+          </div>
         </div>
       </div>
 
@@ -1419,8 +1085,7 @@ export function ImmersiveViewer({
         )}
 
         {/* Compact 2-Line Museum EXIF Plaque + Expandable Detail Trigger */}
-        {gState.mode !== 'ZoomRaw' && (
-          <div className="exif-plaque-compact lg-surface">
+        <div className="exif-plaque-compact lg-surface">
             <div className="plaque-row-1">
               <div className="plaque-cam">{cameraHeadline}</div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
@@ -1493,8 +1158,7 @@ export function ImmersiveViewer({
                 </div>
               )}
             </div>
-          </div>
-        )}
+        </div>
 
         {/* 2-Row Non-Clipped Studio Control Deck */}
         <div className="viewer-controls-card lg-surface">
@@ -1575,14 +1239,6 @@ export function ImmersiveViewer({
         photo={photo}
         onClose={() => setExifOpen(false)}
         onLockAsLocalCopy={onLockAsLocalCopy}
-        onLocateOnMap={
-          onOpenPhotoOnMap
-            ? (target, pickMode) => {
-                onClose();
-                onOpenPhotoOnMap(target, pickMode);
-              }
-            : undefined
-        }
       />
 
       {/* ==================== SECONDARY DELETE CONFIRMATION MODAL ==================== */}

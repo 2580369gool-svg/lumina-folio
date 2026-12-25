@@ -16,14 +16,18 @@ afterEach(() => {
 });
 
 describe('OPPO Find X9 Pro (PLG110 / ColorOS 17) Real-Device Bug Regressions', () => {
-  it('1. sanitizeImportedTitle strips Android MediaStore numeric IDs (19366) and generic camera filenames, and upgrades legacy numeric titles on load', async () => {
+  it('1. sanitizeImportedTitle strips Android MediaStore IDs, screenshots, downloaded filenames, and raw sourceFileName while keeping handwritten titles', async () => {
     expect(sanitizeImportedTitle('19366')).toBe('');
     expect(sanitizeImportedTitle('1000026586.jpg')).toBe('');
     expect(sanitizeImportedTitle('msf:19367')).toBe('');
     expect(sanitizeImportedTitle('IMG_20261221_161022.JPG')).toBe('');
+    expect(sanitizeImportedTitle('Screenshot_2026-12-25-12-05-45-12_com.tencent.mm.jpg')).toBe('');
+    expect(sanitizeImportedTitle('mmexport1735123456789.jpg')).toBe('');
+    expect(sanitizeImportedTitle('downloaded_wallpaper.png', 'downloaded_wallpaper.png')).toBe('');
     expect(sanitizeImportedTitle('川西秋色.jpg')).toBe('川西秋色');
+    expect(sanitizeImportedTitle('川西秋色', 'IMG_9999.jpg')).toBe('川西秋色');
 
-    // Legacy snapshot migration check: existing numeric title "19366" gets cleaned on loadSnapshot
+    // New imports default backNote.title to empty string instead of copying raw filename
     const fs = createMemoryFsAdapter();
     const repo = new LibraryRepository(fs, {
       previewBuilder: async () => ({
@@ -34,11 +38,26 @@ describe('OPPO Find X9 Pro (PLG110 / ColorOS 17) Real-Device Bug Regressions', (
       }),
     });
     const imported = await repo.importOriginalPhoto({
-      fileName: '19366',
-      mimeType: 'image/jpeg',
+      fileName: 'Screenshot_2026-12-25_com.app.png',
+      mimeType: 'image/png',
       bytes: new Uint8Array([1, 2, 3]),
     });
     expect(imported.backNote.title).toBe('');
+
+    const refImported = await repo.importUriRefPhoto({
+      photoId: 'photo_ref_clean',
+      sourceUri: 'content://media/external/images/media/42',
+      fileName: 'WeChat_Download_2026.jpg',
+      mimeType: 'image/jpeg',
+      byteSize: 2048,
+      width: 1080,
+      height: 1920,
+      thumbPath: 'thumbs/photo_ref_clean.jpg',
+      thumbByteSize: 512,
+      exif: {},
+      palette: ['#3b82f6', '#f59e0b', '#1e293b'],
+    });
+    expect(refImported.backNote.title).toBe('');
   });
 
   it('2. distributeMasonryColumns balances 4 photos across 2 columns without leaving column 1 empty', () => {

@@ -50,7 +50,7 @@ describe('v2 Native Permissions, Haptics & Theme Settings', () => {
     );
 
     expect(document.documentElement.style.overflow).toBe('hidden');
-    expect(await screen.findByText(/权限与相册直通管理/)).toBeTruthy();
+    expect(await screen.findByText(/相册与相机权限/)).toBeTruthy();
 
     fireEvent.click(screen.getByText('晨雾冰晶'));
     expect(onUpdateSettings).toHaveBeenCalledWith({ themeMode: 'light' });

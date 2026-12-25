@@ -8,6 +8,7 @@ import {
   checkForAppUpdate,
   compareVersions,
   parseLatestReleasePayload,
+  parseReleaseNotes,
 } from '../src/state/app-updater';
 import {
   getScrollLockCount,
@@ -160,14 +161,98 @@ describe('Batch 1: In-app GitHub Releases updater & modal', () => {
 
     expect(getScrollLockCount()).toBe(1);
     expect(screen.getByText(/发现新版本 v2.0.1/)).toBeTruthy();
+    expect(screen.getByText('本次更新说明')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '立即更新' }));
     expect(onUpdateNow).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole('button', { name: '稍后再说' }));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  it('parses Markdown release notes into clean headline and structured items without raw syntax', () => {
+    const parsed = parseReleaseNotes(
+      '### 流光影集 v2.0.2 更新说明\n- **深浅渐变**：从按键处扩散切换\n- 删除足迹地图'
+    );
+    expect(parsed.headline).toBe('流光影集 v2.0.2 更新说明');
+    expect(parsed.items).toEqual([
+      { lead: '深浅渐变', text: '从按键处扩散切换' },
+      { text: '删除足迹地图' },
+    ]);
+  });
 });
 
-describe('DeviceAlbumPickerModal: Pagination across entire device library', () => {
+describe('DeviceAlbumPickerModal: Pagination & Large-Photo Preview', () => {
+  it('opens full-screen preview on thumbnail click while checkbox toggles selection directly', async () => {
+    const entries: DeviceMediaEntry[] = [
+      {
+        id: 'p-1',
+        contentUri: 'content://media/external/images/media/1',
+        displayName: 'FIRST.jpg',
+        mimeType: 'image/jpeg',
+        byteSize: 3 * 1024 * 1024,
+        width: 4000,
+        height: 3000,
+        capturedAt: 1700000000000,
+        bucketName: 'Camera',
+        thumbnailDataUrl: 'data:image/jpeg;base64,AA==',
+      },
+      {
+        id: 'p-2',
+        contentUri: 'content://media/external/images/media/2',
+        displayName: 'SECOND.jpg',
+        mimeType: 'image/jpeg',
+        byteSize: 4 * 1024 * 1024,
+        width: 3000,
+        height: 4000,
+        capturedAt: 1699999999000,
+        bucketName: 'Camera',
+        thumbnailDataUrl: 'data:image/jpeg;base64,BB==',
+      },
+    ];
+    const permSpy = vi.spyOn(luminaMediaBridge, 'getPermissionsStatus').mockResolvedValue({
+      photos: 'all',
+      mediaLocation: true,
+      camera: true,
+      photosPermanentlyDenied: false,
+      cameraPermanentlyDenied: false,
+      isNative: false,
+    });
+    const listSpy = vi.spyOn(luminaMediaBridge, 'listDevicePhotos').mockResolvedValue({
+      items: entries,
+      buckets: ['Camera'],
+      totalCount: 2,
+      hasMore: false,
+    });
+
+    try {
+      const { container } = render(
+        <DeviceAlbumPickerModal
+          open={true}
+          onClose={vi.fn()}
+          onImportEntries={vi.fn(async () => undefined)}
+          onFallbackSystemPicker={vi.fn()}
+        />
+      );
+
+      await screen.findByText('已显示全部 2 张照片');
+      const card = container.querySelector('[data-picker-item="p-1"]') as HTMLElement;
+      fireEvent.click(card);
+      expect(screen.getByRole('dialog', { name: '预览相册大图' })).toBeTruthy();
+      expect(screen.getByText('FIRST.jpg')).toBeTruthy();
+
+      fireEvent.click(screen.getByRole('button', { name: '下一张' }));
+      expect(screen.getByText('SECOND.jpg')).toBeTruthy();
+
+      fireEvent.click(screen.getByRole('button', { name: '选择' }));
+      expect(screen.getByRole('button', { name: '已选' })).toBeTruthy();
+
+      fireEvent.click(screen.getByRole('button', { name: /返回列表/ }));
+      expect(screen.queryByRole('dialog', { name: '预览相册大图' })).toBeNull();
+      expect(screen.getByRole('button', { name: /轻量入馆 \(1 张\)/ })).toBeTruthy();
+    } finally {
+      permSpy.mockRestore();
+      listSpy.mockRestore();
+    }
+  });
   it('loads subsequent pages via offset and shows total photo count instead of capping at 90', async () => {
     const makeEntry = (i: number): DeviceMediaEntry => ({
       id: `m-${i}`,

@@ -3,7 +3,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { cleanup } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { gcj02ToWgs84, wgs84ToGcj02 } from '../src/components/FootprintMapView';
 import { extractMotionPhotoVideo } from '../src/media/motion-photo';
 import { shouldCollapseHeroToCard } from '../src/state/viewer-gesture-machine';
 
@@ -50,18 +49,7 @@ describe('v2 Whole-Branch Code Review Fixes (RED -> GREEN)', () => {
     expect(extractMotionPhotoVideo(truncated)).toBeNull();
   });
 
-  it('3. AutoNavi WGS-84 <-> GCJ-02 conversion corrects China street offset accurately and roundtrips within < 0.00005 deg (~5m)', () => {
-    // Chengdu Taikoo Li WGS-84
-    const wgs = { lat: 30.6586, lng: 104.0648 };
-    const gcj = wgs84ToGcj02(wgs.lat, wgs.lng);
-    // GCJ-02 in China differs noticeably (> 100m, i.e. > 0.001 deg) from raw WGS-84
-    expect(Math.hypot(gcj.lat - wgs.lat, gcj.lng - wgs.lng)).toBeGreaterThan(0.001);
-    const back = gcj02ToWgs84(gcj.lat, gcj.lng);
-    expect(back.lat).toBeCloseTo(wgs.lat, 4);
-    expect(back.lng).toBeCloseTo(wgs.lng, 4);
-  });
-
-  it('4. shouldCollapseHeroToCard rejects off-screen scrolled cards so FLIP close never shoots off viewport', () => {
+  it('3. shouldCollapseHeroToCard rejects off-screen scrolled cards so FLIP close never shoots off viewport', () => {
     expect(
       shouldCollapseHeroToCard({ left: 16, top: -320, width: 160, height: 220 }, 360, 785)
     ).toBe(false);

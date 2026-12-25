@@ -1,4 +1,4 @@
-import { Check, FolderOpen, ImagePlus, ShieldAlert, X } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, FolderOpen, ImagePlus, ShieldAlert, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { triggerLightHaptic } from '../media/haptics';
 import {
@@ -8,6 +8,7 @@ import {
 } from '../native/lumina-media';
 import { useBackHandler } from '../state/back-stack';
 import { useScrollLock } from '../state/scroll-lock';
+import { guessExtension } from '../storage/library-repo';
 
 interface DeviceAlbumPickerModalProps {
   open: boolean;
@@ -41,18 +42,52 @@ export function DeviceAlbumPickerModal({
   const [selectedMap, setSelectedMap] = useState<Map<string, DeviceMediaEntry>>(new Map());
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [previewIndex, setPreviewIndex] = useState<number | null>(null);
+  const [previewHighResUrl, setPreviewHighResUrl] = useState<string | null>(null);
   const loadSeqRef = useRef(0);
   const nextOffsetRef = useRef(0);
   const loadingMoreRef = useRef(false);
   const scrollBodyRef = useRef<HTMLDivElement | null>(null);
+  const previewReqSeqRef = useRef(0);
+  const previewSwipeRef = useRef<{ x: number; y: number } | null>(null);
 
-  useBackHandler(open, onClose);
+  const previewEntry = previewIndex !== null ? items[previewIndex] ?? null : null;
+
+  useBackHandler(open && previewIndex !== null, () => setPreviewIndex(null));
+  useBackHandler(open && previewIndex === null, onClose);
   useScrollLock(open);
+
+  // On-demand high-res streaming preview for the currently opened device photo
+  useEffect(() => {
+    if (!open || !previewEntry) {
+      setPreviewHighResUrl(null);
+      return;
+    }
+    const seq = ++previewReqSeqRef.current;
+    setPreviewHighResUrl(null);
+    if (!luminaMediaBridge.isNativeAvailable()) return;
+
+    const ext = guessExtension(previewEntry.displayName, previewEntry.mimeType || 'image/jpeg');
+    void luminaMediaBridge
+      .resolveUriForViewer(previewEntry.contentUri, `picker_${previewEntry.id}`, ext)
+      .then((res) => {
+        if (seq !== previewReqSeqRef.current) return;
+        if (!res.missing && res.url) {
+          setPreviewHighResUrl(res.url);
+        }
+      })
+      .catch(() => undefined);
+
+    return () => {
+      void luminaMediaBridge.cleanupTempViewerCache();
+    };
+  }, [open, previewEntry?.id, previewEntry?.contentUri, previewEntry?.displayName, previewEntry?.mimeType]);
 
   const loadPhotos = async (bucket = '') => {
     const seq = ++loadSeqRef.current;
     nextOffsetRef.current = 0;
     loadingMoreRef.current = false;
+    setPreviewIndex(null);
     setLoading(true);
     setLoadingMore(false);
     setHasMore(false);
@@ -148,7 +183,11 @@ export function DeviceAlbumPickerModal({
     if (open) {
       setSelectedMap(new Map());
       setActiveBucket('');
+      setPreviewIndex(null);
       void loadPhotos('');
+    } else {
+      setPreviewIndex(null);
+      setPreviewHighResUrl(null);
     }
   }, [open]);
 
@@ -171,8 +210,21 @@ export function DeviceAlbumPickerModal({
   const handleConfirmImport = async () => {
     const chosen = Array.from(selectedMap.values());
     if (chosen.length === 0) return;
+    setPreviewIndex(null);
     onClose();
     await onImportEntries(chosen);
+  };
+
+  const goPreviewDelta = (delta: number) => {
+    if (previewIndex === null) return;
+    const nextIdx = previewIndex + delta;
+    if (nextIdx >= 0 && nextIdx < items.length) {
+      void triggerLightHaptic();
+      setPreviewIndex(nextIdx);
+      if (nextIdx >= items.length - 6 && hasMore) {
+        void loadMorePhotos();
+      }
+    }
   };
 
   return (
@@ -185,7 +237,7 @@ export function DeviceAlbumPickerModal({
         <div className="sheet-title" style={{ flexShrink: 0 }}>
           <div className="row">
             <FolderOpen size={17} color="var(--accent-gold)" />
-            <span>{customTitle || '全相册原图引用入馆（零重复占用 · 保 GPS 与实况）'}</span>
+            <span>{customTitle || '相册直选入馆（点图预览 · 点右上角勾选）'}</span>
           </div>
           <button type="button" aria-label="关闭" className="lg-pill icon-btn" onClick={onClose}>
             <X size={16} />
@@ -268,7 +320,7 @@ export function DeviceAlbumPickerModal({
             <div className="empty-state lg-surface">
               <ShieldAlert size={34} color="var(--accent-gold)" />
               <h2>需要相册读取权限</h2>
-              <p>授权“允许访问所有照片”与“位置信息”后，可直接从手机所有相册无损读取 100% 原图字节、GPS 足迹与 OPPO 实况视频流。</p>
+              <p>授权“允许访问所有照片”后，可直接从手机所有相册无损读取原图与实况照片。</p>
               <div className="row" style={{ justifyContent: 'center' }}>
                 <button
                   type="button"
@@ -315,12 +367,16 @@ export function DeviceAlbumPickerModal({
                 gap: 6,
               }}
             >
-              {items.map((entry) => {
+              {items.map((entry, idx) => {
                 const isSelected = selectedMap.has(entry.id);
                 return (
                   <div
                     key={entry.id}
-                    onClick={() => toggleSelect(entry)}
+                    data-picker-item={entry.id}
+                    onClick={() => {
+                      void triggerLightHaptic();
+                      setPreviewIndex(idx);
+                    }}
                     style={{
                       position: 'relative',
                       aspectRatio: '1',
@@ -363,24 +419,47 @@ export function DeviceAlbumPickerModal({
                         {entry.displayName}
                       </div>
                     )}
-                    <span
+                    <button
+                      type="button"
+                      aria-label={isSelected ? `取消勾选 ${entry.displayName}` : `勾选 ${entry.displayName}`}
+                      aria-pressed={isSelected}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleSelect(entry);
+                      }}
                       style={{
                         position: 'absolute',
-                        top: 5,
-                        right: 5,
-                        width: 20,
-                        height: 20,
-                        borderRadius: '50%',
-                        background: isSelected ? '#f59e0b' : 'rgba(0,0,0,0.52)',
-                        border: '1px solid rgba(255,255,255,0.75)',
-                        color: '#111',
+                        top: 0,
+                        right: 0,
+                        width: 34,
+                        height: 34,
+                        padding: 0,
+                        border: 'none',
+                        background: 'transparent',
                         display: 'inline-flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
+                        alignItems: 'flex-start',
+                        justifyContent: 'flex-end',
+                        cursor: 'pointer',
                       }}
                     >
-                      {isSelected && <Check size={12} strokeWidth={3} />}
-                    </span>
+                      <span
+                        style={{
+                          marginTop: 5,
+                          marginRight: 5,
+                          width: 21,
+                          height: 21,
+                          borderRadius: '50%',
+                          background: isSelected ? '#f59e0b' : 'rgba(0,0,0,0.52)',
+                          border: '1.2px solid rgba(255,255,255,0.82)',
+                          color: '#111',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        }}
+                      >
+                        {isSelected && <Check size={12} strokeWidth={3} />}
+                      </span>
+                    </button>
                     <span
                       style={{
                         position: 'absolute',
@@ -392,6 +471,7 @@ export function DeviceAlbumPickerModal({
                         background: 'rgba(0,0,0,0.58)',
                         color: '#f8fafc',
                         fontFamily: "'JetBrains Mono', monospace",
+                        pointerEvents: 'none',
                       }}
                     >
                       {(entry.byteSize / (1024 * 1024)).toFixed(1)}M
@@ -452,6 +532,172 @@ export function DeviceAlbumPickerModal({
           </button>
         </div>
       </div>
+
+      {/* Full-Screen High-Res Preview Lightbox inside Album Picker */}
+      {previewEntry && previewIndex !== null && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="预览相册大图"
+          onClick={(e) => e.stopPropagation()}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 90,
+            background: 'rgba(4, 6, 11, 0.96)',
+            display: 'flex',
+            flexDirection: 'column',
+            paddingTop: 'calc(var(--safe-top) + 8px)',
+            paddingBottom: 'calc(var(--safe-bottom) + 12px)',
+            paddingLeft: 12,
+            paddingRight: 12,
+            animation: 'fadeIn 0.18s ease both',
+          }}
+        >
+          <div className="row-between" style={{ flexShrink: 0, marginBottom: 8 }}>
+            <button
+              type="button"
+              className="lg-pill lg-surface"
+              onClick={() => setPreviewIndex(null)}
+            >
+              <ChevronLeft size={15} /> 返回列表
+            </button>
+
+            <span
+              style={{
+                fontSize: '0.74rem',
+                color: '#e2e8f0',
+                fontFamily: "'JetBrains Mono', monospace",
+              }}
+            >
+              {previewIndex + 1} / {Math.max(items.length, totalCount)}
+            </span>
+
+            <button
+              type="button"
+              className={`lg-pill ${selectedMap.has(previewEntry.id) ? 'lg-pill-gold' : 'lg-surface'}`}
+              onClick={() => toggleSelect(previewEntry)}
+            >
+              <Check size={13} />
+              <span>{selectedMap.has(previewEntry.id) ? '已选' : '选择'}</span>
+            </button>
+          </div>
+
+          <div
+            style={{
+              flex: 1,
+              minHeight: 0,
+              position: 'relative',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              overflow: 'hidden',
+              touchAction: 'none',
+            }}
+            onPointerDown={(e) => {
+              previewSwipeRef.current = { x: e.clientX, y: e.clientY };
+            }}
+            onPointerUp={(e) => {
+              const st = previewSwipeRef.current;
+              previewSwipeRef.current = null;
+              if (!st) return;
+              const dx = e.clientX - st.x;
+              const dy = e.clientY - st.y;
+              if (Math.abs(dx) >= 48 && Math.abs(dx) > Math.abs(dy)) {
+                goPreviewDelta(dx < 0 ? 1 : -1);
+              }
+            }}
+          >
+            {previewIndex > 0 && (
+              <button
+                type="button"
+                aria-label="上一张"
+                className="lg-pill lg-surface icon-btn"
+                style={{ position: 'absolute', left: 4, zIndex: 2 }}
+                onClick={() => goPreviewDelta(-1)}
+              >
+                <ChevronLeft size={18} />
+              </button>
+            )}
+
+            <img
+              src={previewHighResUrl || previewEntry.thumbnailDataUrl || ''}
+              alt={previewEntry.displayName}
+              draggable={false}
+              style={{
+                maxWidth: '100%',
+                maxHeight: '100%',
+                objectFit: 'contain',
+                borderRadius: 12,
+                pointerEvents: 'none',
+              }}
+            />
+
+            {previewIndex < items.length - 1 && (
+              <button
+                type="button"
+                aria-label="下一张"
+                className="lg-pill lg-surface icon-btn"
+                style={{ position: 'absolute', right: 4, zIndex: 2 }}
+                onClick={() => goPreviewDelta(1)}
+              >
+                <ChevronRight size={18} />
+              </button>
+            )}
+          </div>
+
+          <div
+            className="row-between lg-surface"
+            style={{
+              flexShrink: 0,
+              marginTop: 8,
+              padding: '8px 12px',
+              borderRadius: 16,
+              gap: 8,
+            }}
+          >
+            <div style={{ minWidth: 0, flex: 1 }}>
+              <div
+                style={{
+                  fontSize: '0.74rem',
+                  color: '#f8fafc',
+                  whiteSpace: 'nowrap',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                }}
+              >
+                {previewEntry.displayName}
+              </div>
+              <div
+                style={{
+                  fontSize: '0.67rem',
+                  color: 'rgba(248, 250, 252, 0.62)',
+                  fontFamily: "'JetBrains Mono', monospace",
+                }}
+              >
+                {previewEntry.width > 0 && previewEntry.height > 0
+                  ? `${previewEntry.width}×${previewEntry.height} · `
+                  : ''}
+                {(previewEntry.byteSize / (1024 * 1024)).toFixed(2)} MB
+              </div>
+            </div>
+
+            <button
+              type="button"
+              className="btn-primary"
+              style={{ padding: '7px 13px', fontSize: '0.76rem' }}
+              disabled={selectedMap.size === 0}
+              onClick={() => void handleConfirmImport()}
+            >
+              <ImagePlus size={14} />
+              <span>
+                {confirmLabel || '轻量入馆'}
+                {selectedMap.size > 0 && !singleSelectMode ? ` (${selectedMap.size})` : ''}
+              </span>
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

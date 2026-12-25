@@ -5,11 +5,66 @@ export const GITHUB_LATEST_RELEASE_API =
 export interface ReleaseUpdateInfo {
   tagName: string;
   version: string;
+  releaseTitle?: string;
   releaseNotes: string;
+  publishedAt?: string;
   apkUrl: string;
   apkName: string;
   apkSize: number;
   htmlUrl: string;
+}
+
+export interface ParsedReleaseNotes {
+  headline: string;
+  items: Array<{ lead?: string; text: string }>;
+}
+
+/**
+ * Converts GitHub Release Markdown body into clean human-readable sections & bullet items
+ * (strips raw ###, **, backticks and bullet markers).
+ */
+export function parseReleaseNotes(rawBody?: string): ParsedReleaseNotes {
+  const lines = String(rawBody || '')
+    .replace(/\r\n/g, '\n')
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean);
+
+  let headline = '';
+  const items: Array<{ lead?: string; text: string }> = [];
+
+  const stripInlineMd = (s: string) =>
+    s
+      .replace(/`([^`]+)`/g, '$1')
+      .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+      .trim();
+
+  for (const line of lines) {
+    if (/^#{1,6}\s+/.test(line)) {
+      const heading = stripInlineMd(line.replace(/^#{1,6}\s+/, '').replace(/\*\*/g, ''));
+      if (!headline && heading) {
+        headline = heading;
+      } else if (heading) {
+        items.push({ text: heading });
+      }
+      continue;
+    }
+
+    const cleanedBullet = line.replace(/^([-*•]|\d+[.)、])\s+/, '').trim();
+    const boldLeadMatch = /^\*\*([^*]+)\*\*\s*[:：\-—]?\s*(.*)$/.exec(cleanedBullet);
+    if (boldLeadMatch) {
+      const lead = stripInlineMd(boldLeadMatch[1]);
+      const rest = stripInlineMd(boldLeadMatch[2].replace(/\*\*/g, ''));
+      if (lead || rest) {
+        items.push(rest ? { lead, text: rest } : { text: lead });
+      }
+    } else {
+      const plain = stripInlineMd(cleanedBullet.replace(/\*\*/g, ''));
+      if (plain) items.push({ text: plain });
+    }
+  }
+
+  return { headline, items };
 }
 
 export type UpdateCheckResult =
@@ -72,7 +127,9 @@ export function parseLatestReleasePayload(payload: unknown): ReleaseUpdateInfo |
   return {
     tagName,
     version,
+    releaseTitle: typeof obj.name === 'string' ? obj.name.trim() : undefined,
     releaseNotes: typeof obj.body === 'string' ? obj.body.trim() : '',
+    publishedAt: typeof obj.published_at === 'string' ? obj.published_at.trim() : undefined,
     apkUrl: String(apkAsset.browser_download_url),
     apkName: String(apkAsset.name),
     apkSize: typeof apkAsset.size === 'number' && Number.isFinite(apkAsset.size) ? apkAsset.size : 0,

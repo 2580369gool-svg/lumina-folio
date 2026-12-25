@@ -283,78 +283,16 @@ export function transitionViewerGesture(
       };
     }
 
-    case 'PINCH_ZOOM': {
-      if (isShowingBackFace(state.rotationY)) {
-        return { state };
-      }
-      const clamped = Math.max(1, Math.min(MAX_ZOOM_SCALE, event.scale));
-      if (clamped > ZOOM_LOCK_THRESHOLD) {
-        return {
-          state: {
-            ...state,
-            mode: 'ZoomRaw',
-            zoomScale: clamped,
-            rotationY: 0,
-            rotationX: 0,
-            baseRotationY: 0,
-            panX: event.panX ?? state.panX,
-            panY: event.panY ?? state.panY,
-          },
-        };
-      }
+    case 'PINCH_ZOOM':
+    case 'PAN_ZOOM':
+    case 'DOUBLE_TAP_RESET': {
       return {
         state: {
           ...state,
-          mode: 'Browse1X',
+          mode: state.mode === 'ZoomRaw' ? 'Browse1X' : state.mode,
           zoomScale: 1,
           panX: 0,
           panY: 0,
-        },
-      };
-    }
-
-    case 'PAN_ZOOM': {
-      if (state.mode !== 'ZoomRaw') {
-        return { state };
-      }
-      const maxOffset = (state.zoomScale - 1) * 260;
-      return {
-        state: {
-          ...state,
-          panX: Math.max(-maxOffset, Math.min(maxOffset, state.panX + event.deltaX)),
-          panY: Math.max(-maxOffset, Math.min(maxOffset, state.panY + event.deltaY)),
-        },
-      };
-    }
-
-    case 'DOUBLE_TAP_RESET': {
-      if (state.mode === 'ZoomRaw' || state.zoomScale > 1) {
-        return {
-          state: {
-            ...state,
-            mode: 'Browse1X',
-            zoomScale: 1,
-            panX: 0,
-            panY: 0,
-          },
-        };
-      }
-      if (isShowingBackFace(state.rotationY)) {
-        return { state };
-      }
-      const targetScale = 2.5;
-      const fx = event.focalOffsetX ?? 0;
-      const fy = event.focalOffsetY ?? 0;
-      return {
-        state: {
-          ...state,
-          mode: 'ZoomRaw',
-          zoomScale: targetScale,
-          panX: -fx * 0.9,
-          panY: -fy * 0.9,
-          rotationY: 0,
-          rotationX: 0,
-          baseRotationY: 0,
         },
       };
     }

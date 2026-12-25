@@ -1,4 +1,4 @@
-import { Camera, Clock, FileImage, Lock, MapPin, X } from 'lucide-react';
+import { Camera, Clock, FileImage, Lock, X } from 'lucide-react';
 import { useState } from 'react';
 import { useBackHandler } from '../state/back-stack';
 import { useScrollLock } from '../state/scroll-lock';
@@ -9,7 +9,6 @@ interface PhotoExifDetailSheetProps {
   open: boolean;
   photo: PhotoItem;
   onClose: () => void;
-  onLocateOnMap?: (photo: PhotoItem, pickMode: boolean) => void;
   onLockAsLocalCopy?: (photo: PhotoItem) => Promise<boolean>;
 }
 
@@ -25,7 +24,6 @@ export function PhotoExifDetailSheet({
   open,
   photo,
   onClose,
-  onLocateOnMap,
   onLockAsLocalCopy,
 }: PhotoExifDetailSheetProps) {
   const [locking, setLocking] = useState(false);
@@ -127,7 +125,7 @@ export function PhotoExifDetailSheet({
         </div>
 
         <span className="field-label" style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-          <Clock size={13} /> 时间与地理足迹
+          <Clock size={13} /> 时间与坐标信息
         </span>
         <div className="lg-surface" style={{ padding: '6px 12px', borderRadius: 14 }}>
           {renderRow('快门拍摄时间', formatFullTime(photo.capturedAt ?? ex.capturedAt))}
@@ -137,32 +135,6 @@ export function PhotoExifDetailSheet({
             coords
               ? `${coords.latitude.toFixed(5)}°, ${coords.longitude.toFixed(5)}°${coords.isManual ? ' (手动标注)' : ''}`
               : '原图未记录 GPS'
-          )}
-          {onLocateOnMap && (
-            <div className="row" style={{ justifyContent: 'flex-end', padding: '8px 0 4px' }}>
-              {coords && (
-                <button
-                  type="button"
-                  className="lg-pill lg-pill-gold"
-                  onClick={() => {
-                    onClose();
-                    onLocateOnMap(photo, false);
-                  }}
-                >
-                  <MapPin size={13} /> 在足迹地图查看
-                </button>
-              )}
-              <button
-                type="button"
-                className="lg-pill"
-                onClick={() => {
-                  onClose();
-                  onLocateOnMap(photo, true);
-                }}
-              >
-                <MapPin size={13} /> {coords ? '重新校准足迹点' : '在地图手动标注拍摄位置'}
-              </button>
-            </div>
           )}
         </div>
       </div>

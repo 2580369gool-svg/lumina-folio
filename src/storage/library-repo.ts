@@ -27,29 +27,49 @@ import type { FsAdapter } from './platform-fs';
 export const LIBRARY_METADATA_PATH = 'metadata/library.json';
 
 /**
- * Strips meaningless Android MediaStore row IDs ("19366", "1000026586.jpg", "msf:19367")
- * and generic camera auto-filenames ("IMG_20261221_161022.jpg", "DSC00123.JPG", "mmexport...")
- * so photos without a handwritten title stay clean in the gallery instead of showing raw numbers.
+ * Strips meaningless Android MediaStore row IDs ("19366", "1000026586.jpg", "msf:19367"),
+ * generic camera/screenshot/download filenames ("Screenshot_2026-..._com.xxx", "IMG_...",
+ * "mmexport...", "QQ图片...", UUIDs/hashes), and auto-populated raw fileNames so photos
+ * without a handwritten title stay clean in the gallery.
  */
-export function sanitizeImportedTitle(rawNameOrTitle?: string): string {
-  if (!rawNameOrTitle) return '';
+export function stripFileExtension(rawName?: string): string {
+  if (!rawName) return '';
   const decoded = (() => {
     try {
-      return decodeURIComponent(rawNameOrTitle.trim());
+      return decodeURIComponent(rawName.trim());
     } catch {
-      return rawNameOrTitle.trim();
+      return rawName.trim();
     }
   })();
-  const base = decoded
+  return decoded
     .replace(/^.*[\\/]/, '')
     .replace(/\.[^.]+$/, '')
     .trim();
+}
+
+export function sanitizeImportedTitle(rawNameOrTitle?: string, sourceFileName?: string): string {
+  if (!rawNameOrTitle) return '';
+  const base = stripFileExtension(rawNameOrTitle);
   if (!base) return '';
-  if (/^\d+$/.test(base)) return '';
+  if (sourceFileName) {
+    const fileBase = stripFileExtension(sourceFileName);
+    if (fileBase && base.toLowerCase() === fileBase.toLowerCase()) {
+      return '';
+    }
+  }
+  if (/^\d[\d_-]*$/.test(base)) return '';
   if (/^(msf|image|document|media|raw)[:_-]?\d+$/i.test(base)) return '';
-  if (/^(IMG|DSC|PXL|MVIMG|VID|Screenshot|mmexport|wx_camera|Photo| Burst|LuminaCam)[_-]?\d[\d_-]*$/i.test(base)) {
+  if (
+    /^(IMG|DSC|PXL|MVIMG|VID|Screenshot|ScreenShot|Record|mmexport|wx_camera|MicroMsg|WeiXin|QQ图片|Photo|Burst|LuminaCam|Lumina|OPPO_CAM|SAVE|Saved|Download|download|Pic|Picture|Camera|Image|PhotoPicker|edit|temp)[_-]?[\d\w.-]*$/i.test(
+      base
+    ) &&
+    (/\d{4,}/.test(base) || /[_-]\d/.test(base) || /^Screenshot/i.test(base) || /^mmexport/i.test(base) || /^wx_camera/i.test(base))
+  ) {
     return '';
   }
+  // Long hex/UUID or package-suffixed auto-generated names (e.g. a1b2c3d4e5f6..., com.tencent.mm)
+  if (/^[0-9a-f]{16,}$/i.test(base.replace(/[-_]/g, ''))) return '';
+  if (/\bcom\.[a-z0-9_]+(\.[a-z0-9_]+)+/i.test(base)) return '';
   return base;
 }
 
@@ -112,17 +132,14 @@ export class LibraryRepository {
       return structuredClone(fresh);
     }
     const cleanedPhotos = stored.photos.map((p) => {
-      if (p?.backNote && typeof p.backNote.title === 'string') {
-        const cleaned = sanitizeImportedTitle(p.backNote.title);
-        if (
-          cleaned !== p.backNote.title &&
-          (/^\d+$/.test(p.backNote.title.trim()) || /^(msf|image):/i.test(p.backNote.title.trim()))
-        ) {
+      if (p?.backNote && typeof p.backNote.title === 'string' && p.backNote.title.trim()) {
+        const cleaned = sanitizeImportedTitle(p.backNote.title, p.fileName);
+        if (cleaned !== p.backNote.title) {
           return {
             ...p,
             backNote: {
               ...p.backNote,
-              title: '',
+              title: cleaned,
             },
           };
         }
@@ -190,11 +207,10 @@ export class LibraryRepository {
     const seq = snap.nextCollectionSeq;
     const collectionNumber = `NO.${String(seq).padStart(3, '0')}`;
     const now = Date.now();
-    const baseTitle = sanitizeImportedTitle(input.fileName);
 
     const backNote: BackSideNote = {
       ...DEFAULT_BACK_SIDE_NOTE,
-      title: input.initialNote?.title !== undefined ? input.initialNote.title : baseTitle,
+      title: input.initialNote?.title !== undefined ? input.initialNote.title : '',
       ...input.initialNote,
     };
 
@@ -287,7 +303,6 @@ export class LibraryRepository {
     const seq = snap.nextCollectionSeq;
     const collectionNumber = `NO.${String(seq).padStart(3, '0')}`;
     const now = Date.now();
-    const baseTitle = sanitizeImportedTitle(input.fileName);
 
     const item: PhotoItem = {
       id,
@@ -309,7 +324,7 @@ export class LibraryRepository {
       framingMode: snap.settings.defaultFramingMode,
       backNote: {
         ...DEFAULT_BACK_SIDE_NOTE,
-        title: input.initialNote?.title !== undefined ? input.initialNote.title : baseTitle,
+        title: input.initialNote?.title !== undefined ? input.initialNote.title : '',
         ...input.initialNote,
       },
       isLivePhoto: Boolean(liveVideoPath),
@@ -343,7 +358,6 @@ export class LibraryRepository {
     const seq = snap.nextCollectionSeq;
     const collectionNumber = `NO.${String(seq).padStart(3, '0')}`;
     const now = Date.now();
-    const baseTitle = sanitizeImportedTitle(input.fileName);
 
     const item: PhotoItem = {
       id: input.photoId,
@@ -370,7 +384,7 @@ export class LibraryRepository {
       framingMode: snap.settings.defaultFramingMode,
       backNote: {
         ...DEFAULT_BACK_SIDE_NOTE,
-        title: input.initialNote?.title !== undefined ? input.initialNote.title : baseTitle,
+        title: input.initialNote?.title !== undefined ? input.initialNote.title : '',
         ...input.initialNote,
       },
       isLivePhoto: Boolean(input.isLivePhoto),

@@ -2,7 +2,6 @@ import {
   ArrowUpDown,
   Check,
   ChevronDown,
-  Compass,
   Film,
   FolderHeart,
   Grid3X3,
@@ -20,6 +19,7 @@ import { useState } from 'react';
 import { triggerLightHaptic } from '../media/haptics';
 import { useBackHandler } from '../state/back-stack';
 import { useScrollLock } from '../state/scroll-lock';
+import { extractRippleOriginFromEvent, type ThemeRippleOrigin } from '../state/theme-manager';
 import type {
   Album,
   AppSettings,
@@ -28,7 +28,7 @@ import type {
   PhotoSortBy,
 } from '../types/library';
 
-export type TopTab = 'gallery' | 'albums' | 'map';
+export type TopTab = 'gallery' | 'albums';
 
 const SORT_LABELS: Record<PhotoSortBy, string> = {
   importedDesc: '入馆：最新',
@@ -61,7 +61,7 @@ interface GalleryHeaderProps {
   albums: Album[];
   onStartSlideshow: () => void;
   onOpenAlbumManager: () => void;
-  onToggleTheme?: () => void;
+  onToggleTheme?: (origin?: ThemeRippleOrigin) => void;
 }
 
 export function GalleryHeader({
@@ -115,9 +115,9 @@ export function GalleryHeader({
               title={effectiveTheme === 'light' ? '切换为暗夜黑曜' : '切换为晨雾冰晶'}
               className="lg-pill lg-surface icon-btn"
               style={{ width: 32, height: 32 }}
-              onClick={() => {
+              onClick={(e) => {
                 void triggerLightHaptic();
-                onToggleTheme();
+                onToggleTheme(extractRippleOriginFromEvent(e));
               }}
             >
               {effectiveTheme === 'light' ? <Moon size={14} /> : <Sun size={14} />}
@@ -186,7 +186,7 @@ export function GalleryHeader({
         </div>
       </div>
 
-      {/* Top 3-Tab Segmented Liquid Glass Capsule */}
+      {/* Top 2-Tab Segmented Liquid Glass Capsule */}
       <div className="segmented lg-surface">
         <button
           type="button"
@@ -210,21 +210,10 @@ export function GalleryHeader({
           <FolderHeart size={12} />
           <span>影集{albums.length > 0 ? `(${albums.length})` : ''}</span>
         </button>
-        <button
-          type="button"
-          className={`lg-pill ${activeTab === 'map' ? 'active' : ''}`}
-          onClick={() => {
-            void triggerLightHaptic();
-            onTabChange('map');
-          }}
-        >
-          <Compass size={12} />
-          <span>足迹地图</span>
-        </button>
       </div>
 
       {/* Active Album Banner */}
-      {activeAlbum && activeTab !== 'map' && (
+      {activeAlbum && (
         <div className="row-between lg-surface" style={{ padding: '8px 12px', borderRadius: 16 }}>
           <div style={{ fontSize: '0.78rem', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
             <span style={{ color: 'var(--text-muted)' }}>专题：</span>
@@ -247,7 +236,7 @@ export function GalleryHeader({
       )}
 
       {/* Sort Selector + EXIF Quick-Filter Chips */}
-      {activeTab !== 'map' && activeTab !== 'albums' && photoCount > 0 && (
+      {activeTab !== 'albums' && photoCount > 0 && (
         <div className="chip-row hide-scrollbar">
           {/* 7-Way Liquid Glass Sort Pill (No Native <select>) */}
           <button

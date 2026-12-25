@@ -6,7 +6,6 @@ import { BlindBoxModal } from './components/BlindBoxModal';
 import { DarkroomSlideshow } from './components/DarkroomSlideshow';
 import { DeviceAlbumPickerModal } from './components/DeviceAlbumPickerModal';
 import { FloatingDock } from './components/FloatingDock';
-import { FootprintMapView } from './components/FootprintMapView';
 import { GalleryHeader, type TopTab } from './components/GalleryHeader';
 import { GalleryViews } from './components/GalleryViews';
 import { ImmersiveViewer } from './components/ImmersiveViewer';
@@ -30,11 +29,15 @@ import {
   type ReleaseUpdateInfo,
 } from './state/app-updater';
 import { installGlobalBackListener } from './state/back-stack';
-import { applyThemeToDocument } from './state/theme-manager';
+import {
+  applyThemeToDocument,
+  runThemeRippleTransition,
+  type ThemeRippleOrigin,
+} from './state/theme-manager';
 import { useLibraryStore } from './state/use-library-store';
 import type { HeroOriginRect } from './state/viewer-gesture-machine';
 import type { FsAdapter } from './storage/platform-fs';
-import type { PhotoItem } from './types/library';
+import type { PhotoItem, ThemeMode } from './types/library';
 
 export interface AppProps {
   fsOverride?: FsAdapter;
@@ -67,8 +70,6 @@ export function App({ fsOverride, previewOverride }: AppProps) {
     scope: 'photos',
   });
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [mapFocusPhoto, setMapFocusPhoto] = useState<PhotoItem | null>(null);
-  const [mapPickingPhoto, setMapPickingPhoto] = useState<PhotoItem | null>(null);
   const [effectiveTheme, setEffectiveTheme] = useState<'dark' | 'light'>('dark');
   const [chromeHidden, setChromeHidden] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
@@ -177,10 +178,21 @@ export function App({ fsOverride, previewOverride }: AppProps) {
 
   useEffect(() => {
     setChromeHidden(false);
-    if (activeTab !== 'map') {
-      setMapPickingPhoto(null);
-    }
   }, [activeTab, spectrumOpen]);
+
+  const handleSwitchTheme = (nextMode: ThemeMode, origin?: ThemeRippleOrigin) => {
+    runThemeRippleTransition(
+      nextMode,
+      () => {
+        const eff = applyThemeToDocument(nextMode, (resolved) => {
+          void luminaMediaBridge.setSystemBarsAppearance(resolved);
+        });
+        setEffectiveTheme(eff);
+        void store.updateSettings({ themeMode: nextMode });
+      },
+      origin
+    );
+  };
 
   // Background non-blocking incremental 5-color palette extraction from small thumbnails only
   const palettesRef = useRef(palettes);
@@ -408,7 +420,7 @@ export function App({ fsOverride, previewOverride }: AppProps) {
           <GalleryHeader
             settings={store.snapshot.settings}
             effectiveTheme={effectiveTheme}
-            chromeHidden={chromeHidden && activeTab !== 'map'}
+            chromeHidden={chromeHidden}
             photoCount={store.snapshot.photos.length}
             activeTab={activeTab}
             onTabChange={setActiveTab}
@@ -420,9 +432,9 @@ export function App({ fsOverride, previewOverride }: AppProps) {
             albums={store.snapshot.albums}
             onStartSlideshow={() => setSlideshowOpen(true)}
             onOpenAlbumManager={() => setAlbumModalOpen(true)}
-            onToggleTheme={() => {
-              const nextMode = effectiveTheme === 'dark' ? 'light' : 'dark';
-              void store.updateSettings({ themeMode: nextMode });
+            onToggleTheme={(origin) => {
+              const nextMode: ThemeMode = effectiveTheme === 'dark' ? 'light' : 'dark';
+              handleSwitchTheme(nextMode, origin);
             }}
           />
         )}
@@ -438,27 +450,7 @@ export function App({ fsOverride, previewOverride }: AppProps) {
           />
         )}
 
-        {store.ready && !spectrumOpen && activeTab === 'map' && (
-          <FootprintMapView
-            photos={store.snapshot.photos}
-            thumbUrls={store.thumbUrls}
-            effectiveTheme={effectiveTheme}
-            focusPhoto={mapFocusPhoto}
-            pickingForPhoto={mapPickingPhoto}
-            onStartPickingForPhoto={(p) => setMapPickingPhoto(p)}
-            onCancelPicking={() => setMapPickingPhoto(null)}
-            onAssignManualLocation={async (photoId, loc) => {
-              await store.assignManualLocation(photoId, loc);
-              setMapPickingPhoto(null);
-              showNotice(
-                `已标注拍摄足迹 (${loc.label ? `${loc.label} · ` : ''}${loc.latitude.toFixed(3)}°, ${loc.longitude.toFixed(3)}°)`
-              );
-            }}
-            onSelectPhoto={(p) => openPhotoInViewer(p)}
-          />
-        )}
-
-        {store.ready && !spectrumOpen && activeTab !== 'map' && (
+        {store.ready && !spectrumOpen && (
           <GalleryViews
             activeTab={activeTab}
             allPhotosCount={store.snapshot.photos.length}
@@ -492,7 +484,7 @@ export function App({ fsOverride, previewOverride }: AppProps) {
                 ? 'spectrum'
                 : 'gallery'
         }
-        chromeHidden={activeViewerIndex >= 0 || (chromeHidden && activeTab !== 'map')}
+        chromeHidden={activeViewerIndex >= 0 || chromeHidden}
         hasPhotos={store.snapshot.photos.length > 0}
         onGoGallery={() => {
           setSpectrumOpen(false);
@@ -588,13 +580,6 @@ export function App({ fsOverride, previewOverride }: AppProps) {
           onUpdateMeta={store.updateMeta}
           onUpdateNote={store.updateNote}
           onDeletePhoto={handleRemovePhotoWithCache}
-          onOpenPhotoOnMap={(photo, pickMode) => {
-            setViewerPhotoId(null);
-            setSpectrumOpen(false);
-            setMapFocusPhoto(photo);
-            setMapPickingPhoto(pickMode ? photo : null);
-            setActiveTab('map');
-          }}
           onCopyColorHex={handleCopyColorHex}
           onExploreSimilarColor={(family) => {
             setViewerPhotoId(null);
@@ -665,6 +650,7 @@ export function App({ fsOverride, previewOverride }: AppProps) {
         onCheckUpdate={() => void handleManualCheckUpdate()}
         onClose={() => setSettingsOpen(false)}
         onUpdateSettings={store.updateSettings}
+        onSwitchTheme={handleSwitchTheme}
         onNotify={showNotice}
       />
 

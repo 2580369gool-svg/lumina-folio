@@ -411,3 +411,16 @@ select {
   overscroll-behavior: contain;
   padding: calc(var(--safe-top) + 10px) 14px calc(var(--safe-bottom) + 12px);
 }
+
+/* ==================== Radial Theme Switch View Transition (GPU clip-path) ==================== */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+::view-transition-old(root) {
+  z-index: 1;
+}
+::view-transition-new(root) {
+  z-index: 9999;
+}
