@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AppUpdateModal } from '../src/components/AppUpdateModal';
@@ -10,6 +12,7 @@ import {
   parseLatestReleasePayload,
   parseReleaseNotes,
 } from '../src/state/app-updater';
+import { buildApkDownloadCandidates } from '../src/state/update-sources';
 import {
   getScrollLockCount,
   installNonInputSelectionGuard,
@@ -135,26 +138,100 @@ describe('Batch 1: In-app GitHub Releases updater & modal', () => {
     expect(errored.status).toBe('error');
   });
 
-  it('renders AppUpdateModal with scroll lock and action callbacks', () => {
+  it('falls back sequentially across multiple update API sources when earlier mirrors fail or return HTML', async () => {
+    const validPayload = {
+      tag_name: 'v2.0.3',
+      body: '多源降级验证',
+      html_url: 'https://github.com/2580369gool-svg/lumina-folio/releases/tag/v2.0.3',
+      assets: [
+        {
+          name: 'app-v2.0.3.apk',
+          browser_download_url:
+            'https://github.com/2580369gool-svg/lumina-folio/releases/download/v2.0.3/app-v2.0.3.apk',
+          size: 28_500_000,
+        },
+      ],
+    };
+
+    const mockFetch = vi
+      .fn()
+      .mockRejectedValueOnce(Object.assign(new Error('timeout'), { name: 'AbortError' }))
+      .mockResolvedValueOnce({ ok: false, status: 502 })
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ error: 'not a release' }) })
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => validPayload }) as unknown as typeof fetch;
+
+    const res = await checkForAppUpdate({
+      currentVersion: '2.0.2',
+      fetchImpl: mockFetch,
+      apiSources: [
+        'https://mirror1.example.com/api',
+        'https://mirror2.example.com/api',
+        'https://mirror3.example.com/api',
+        'https://api.github.com/repos/2580369gool-svg/lumina-folio/releases/latest',
+      ],
+    });
+
+    expect(mockFetch).toHaveBeenCalledTimes(4);
+    expect(res.status).toBe('update-available');
+    if (res.status === 'update-available') {
+      expect(res.release.version).toBe('2.0.3');
+      expect(res.release.candidateApkUrls[res.release.candidateApkUrls.length - 1]).toBe(
+        res.release.apkUrl
+      );
+      expect(res.release.candidateApkUrls.length).toBeGreaterThan(1);
+    }
+
+    // Non-GitHub custom OSS direct links should not be prefixed with GitHub proxies
+    const ossUrl = 'https://cdn.example.com/releases/lumina-v2.0.3.apk';
+    expect(buildApkDownloadCandidates(ossUrl)).toEqual([ossUrl]);
+  });
+
+  it('verifies LuminaMediaPlugin.java enforces 8s connect / 40s read timeout, redirects, >1MB and PK magic bytes', () => {
+    const javaSrc = fs.readFileSync(
+      path.resolve('android/app/src/main/java/com/luminafolio/gallery/LuminaMediaPlugin.java'),
+      'utf8'
+    );
+    expect(javaSrc).toContain('conn.setConnectTimeout(8000)');
+    expect(javaSrc).toContain('conn.setReadTimeout(40000)');
+    expect(javaSrc).toContain('1024L * 1024L');
+    expect(javaSrc).toContain('0x50');
+    expect(javaSrc).toContain('0x4B');
+    expect(javaSrc).toContain('0x03');
+    expect(javaSrc).toContain('0x04');
+    expect(javaSrc).toContain('code == 307');
+    expect(javaSrc).toContain('code == 308');
+  });
+
+  it('renders AppUpdateModal with scroll lock, action callbacks, and 3-option timeout fallback UI', () => {
     const onUpdateNow = vi.fn();
+    const onOpenInBrowser = vi.fn();
+    const onCopyDownloadLink = vi.fn();
     const onClose = vi.fn();
 
-    render(
+    const release = {
+      tagName: 'v2.0.1',
+      version: '2.0.1',
+      releaseNotes: '修复排序白底弹窗与多项细节',
+      apkUrl: 'https://github.com/2580369gool-svg/lumina-folio/releases/download/v2.0.1/app.apk',
+      candidateApkUrls: [
+        'https://gh-proxy.com/https://github.com/2580369gool-svg/lumina-folio/releases/download/v2.0.1/app.apk',
+        'https://github.com/2580369gool-svg/lumina-folio/releases/download/v2.0.1/app.apk',
+      ],
+      apkName: 'app.apk',
+      apkSize: 28 * 1024 * 1024,
+      htmlUrl: '',
+    };
+
+    const { rerender } = render(
       <AppUpdateModal
         open={true}
         currentVersion="2.0.0"
-        release={{
-          tagName: 'v2.0.1',
-          version: '2.0.1',
-          releaseNotes: '修复排序白底弹窗与多项细节',
-          apkUrl: 'https://github.com/2580369gool-svg/lumina-folio/releases/download/v2.0.1/app.apk',
-          apkName: 'app.apk',
-          apkSize: 28 * 1024 * 1024,
-          htmlUrl: '',
-        }}
+        release={release}
         downloading={false}
         downloadProgress={0}
         onUpdateNow={onUpdateNow}
+        onOpenInBrowser={onOpenInBrowser}
+        onCopyDownloadLink={onCopyDownloadLink}
         onClose={onClose}
       />
     );
@@ -166,6 +243,31 @@ describe('Batch 1: In-app GitHub Releases updater & modal', () => {
     expect(onUpdateNow).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole('button', { name: '稍后再说' }));
     expect(onClose).toHaveBeenCalledTimes(1);
+
+    // Timeout fallback renders clear timeout alert + 3 fallback actions
+    rerender(
+      <AppUpdateModal
+        open={true}
+        currentVersion="2.0.0"
+        release={release}
+        downloading={false}
+        downloadProgress={0}
+        downloadFailed={true}
+        errorMessage="所有下载节点均超时或不可用"
+        onUpdateNow={onUpdateNow}
+        onOpenInBrowser={onOpenInBrowser}
+        onCopyDownloadLink={onCopyDownloadLink}
+        onClose={onClose}
+      />
+    );
+
+    expect(screen.getByText('当前网络下载超时')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '重试下载' }));
+    expect(onUpdateNow).toHaveBeenCalledTimes(2);
+    fireEvent.click(screen.getByRole('button', { name: '在浏览器中打开下载' }));
+    expect(onOpenInBrowser).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: '复制下载链接' }));
+    expect(onCopyDownloadLink).toHaveBeenCalledTimes(1);
   });
 
   it('parses Markdown release notes into clean headline and structured items without raw syntax', () => {

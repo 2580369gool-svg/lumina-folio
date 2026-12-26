@@ -1,6 +1,12 @@
+import {
+  buildApkDownloadCandidates,
+  buildReleaseApiCandidates,
+  GITHUB_LATEST_RELEASE_API,
+  UPDATE_CHECK_TIMEOUT_MS,
+} from './update-sources';
+
 export const APP_FALLBACK_VERSION = '2.0.2';
-export const GITHUB_LATEST_RELEASE_API =
-  'https://api.github.com/repos/2580369gool-svg/lumina-folio/releases/latest';
+export { GITHUB_LATEST_RELEASE_API };
 
 export interface ReleaseUpdateInfo {
   tagName: string;
@@ -9,6 +15,7 @@ export interface ReleaseUpdateInfo {
   releaseNotes: string;
   publishedAt?: string;
   apkUrl: string;
+  candidateApkUrls: string[];
   apkName: string;
   apkSize: number;
   htmlUrl: string;
@@ -124,13 +131,15 @@ export function parseLatestReleasePayload(payload: unknown): ReleaseUpdateInfo |
 
   if (!apkAsset) return null;
 
+  const rawApkUrl = String(apkAsset.browser_download_url);
   return {
     tagName,
     version,
     releaseTitle: typeof obj.name === 'string' ? obj.name.trim() : undefined,
     releaseNotes: typeof obj.body === 'string' ? obj.body.trim() : '',
     publishedAt: typeof obj.published_at === 'string' ? obj.published_at.trim() : undefined,
-    apkUrl: String(apkAsset.browser_download_url),
+    apkUrl: rawApkUrl,
+    candidateApkUrls: buildApkDownloadCandidates(rawApkUrl),
     apkName: String(apkAsset.name),
     apkSize: typeof apkAsset.size === 'number' && Number.isFinite(apkAsset.size) ? apkAsset.size : 0,
     htmlUrl: typeof obj.html_url === 'string' ? obj.html_url : '',
@@ -141,54 +150,73 @@ export async function checkForAppUpdate(options?: {
   currentVersion?: string;
   timeoutMs?: number;
   fetchImpl?: typeof fetch;
+  apiSources?: readonly string[];
 }): Promise<UpdateCheckResult> {
-  const currentVersion = normalizeVersion(options?.currentVersion || APP_FALLBACK_VERSION) || APP_FALLBACK_VERSION;
-  const timeoutMs = options?.timeoutMs ?? 6500;
+  const currentVersion =
+    normalizeVersion(options?.currentVersion || APP_FALLBACK_VERSION) || APP_FALLBACK_VERSION;
+  const timeoutMs = options?.timeoutMs ?? UPDATE_CHECK_TIMEOUT_MS;
   const fetchFn = options?.fetchImpl ?? (typeof fetch === 'function' ? fetch : undefined);
 
   if (!fetchFn) {
     return { status: 'error', currentVersion, message: '当前环境不支持网络检查' };
   }
 
-  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
-
-  try {
-    const resp = await fetchFn(GITHUB_LATEST_RELEASE_API, {
-      method: 'GET',
-      headers: {
-        Accept: 'application/vnd.github+json',
-      },
-      signal: controller?.signal,
-    });
-
-    if (!resp.ok) {
-      return { status: 'error', currentVersion, message: `检查更新失败 (HTTP ${resp.status})` };
-    }
-
-    const json = await resp.json();
-    const release = parseLatestReleasePayload(json);
-    if (!release) {
-      return { status: 'error', currentVersion, message: '未找到可用的 APK 安装包' };
-    }
-
-    if (compareVersions(release.version, currentVersion) > 0) {
-      return { status: 'update-available', currentVersion, release };
-    }
-
-    return {
-      status: 'up-to-date',
-      currentVersion,
-      latestVersion: release.version,
-    };
-  } catch (err) {
-    const isAbort = err instanceof Error && err.name === 'AbortError';
-    return {
-      status: 'error',
-      currentVersion,
-      message: isAbort ? '检查更新超时，请稍后再试' : '网络连接失败，已跳过更新检查',
-    };
-  } finally {
-    if (timer) clearTimeout(timer);
+  const endpoints = buildReleaseApiCandidates(options?.apiSources);
+  if (endpoints.length === 0) {
+    return { status: 'error', currentVersion, message: '未配置可用的更新检查源' };
   }
+
+  let sawTimeout = false;
+  let lastHttpStatus: number | null = null;
+
+  for (const endpoint of endpoints) {
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+
+    try {
+      const resp = await fetchFn(endpoint, {
+        method: 'GET',
+        headers: {
+          Accept: 'application/vnd.github+json',
+        },
+        signal: controller?.signal,
+      });
+
+      if (!resp.ok) {
+        lastHttpStatus = resp.status;
+        continue;
+      }
+
+      const json = await resp.json();
+      const release = parseLatestReleasePayload(json);
+      if (!release) {
+        continue;
+      }
+
+      if (compareVersions(release.version, currentVersion) > 0) {
+        return { status: 'update-available', currentVersion, release };
+      }
+
+      return {
+        status: 'up-to-date',
+        currentVersion,
+        latestVersion: release.version,
+      };
+    } catch (err) {
+      if (err instanceof Error && err.name === 'AbortError') {
+        sawTimeout = true;
+      }
+      // Silently fall through to next configured source
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
+  if (sawTimeout) {
+    return { status: 'error', currentVersion, message: '检查更新超时，请稍后再试' };
+  }
+  if (lastHttpStatus !== null) {
+    return { status: 'error', currentVersion, message: `检查更新失败 (HTTP ${lastHttpStatus})` };
+  }
+  return { status: 'error', currentVersion, message: '网络连接失败，已跳过更新检查' };
 }

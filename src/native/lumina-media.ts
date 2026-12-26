@@ -68,11 +68,14 @@ export interface UpdateDownloadProgress {
   percent: number;
   downloadedBytes: number;
   totalBytes: number;
+  sourceIndex?: number;
+  sourceCount?: number;
 }
 
 export interface DownloadAndInstallResult {
   status: 'installer_launched' | 'needs_permission';
   apkPath?: string;
+  usedUrl?: string;
 }
 
 interface LuminaMediaNativePlugin {
@@ -112,7 +115,8 @@ interface LuminaMediaNativePlugin {
   captureWithCamera(options: { photoId: string }): Promise<CameraCaptureResult>;
   getAppVersion(): Promise<AppVersionInfo>;
   cleanupUpdateCache(): Promise<{ deletedCount: number }>;
-  downloadAndInstallUpdate(options: { url: string }): Promise<DownloadAndInstallResult>;
+  downloadAndInstallUpdate(options: { url?: string; urls?: string[] }): Promise<DownloadAndInstallResult>;
+  openExternalUrl(options: { url: string }): Promise<{ opened: boolean }>;
   addListener(
     eventName: 'updateDownloadProgress',
     listenerFunc: (progress: UpdateDownloadProgress) => void
@@ -266,14 +270,22 @@ export const luminaMediaBridge = {
   },
 
   async downloadAndInstallUpdate(
-    url: string,
+    urlOrUrls: string | string[],
     onProgress?: (progress: UpdateDownloadProgress) => void
   ): Promise<DownloadAndInstallResult> {
+    const candidates = (Array.isArray(urlOrUrls) ? urlOrUrls : [urlOrUrls]).filter(
+      (u) => typeof u === 'string' && u.startsWith('https://')
+    );
+    const primaryUrl = candidates[0] || '';
+    if (!primaryUrl) {
+      throw new Error('无效的安装包下载地址');
+    }
+
     if (!this.isNativeAvailable()) {
       if (typeof window !== 'undefined') {
-        window.open(url, '_blank', 'noopener,noreferrer');
+        window.open(primaryUrl, '_blank', 'noopener,noreferrer');
       }
-      return { status: 'installer_launched' };
+      return { status: 'installer_launched', usedUrl: primaryUrl };
     }
 
     let handle: PluginListenerHandle | null = null;
@@ -281,9 +293,30 @@ export const luminaMediaBridge = {
       handle = await NativePlugin.addListener('updateDownloadProgress', onProgress);
     }
     try {
-      return await NativePlugin.downloadAndInstallUpdate({ url });
+      return await NativePlugin.downloadAndInstallUpdate({ url: primaryUrl, urls: candidates });
     } finally {
       await handle?.remove();
+    }
+  },
+
+  async openExternalUrl(url: string): Promise<boolean> {
+    if (!url || !url.startsWith('https://')) return false;
+    if (!this.isNativeAvailable()) {
+      if (typeof window !== 'undefined') {
+        window.open(url, '_blank', 'noopener,noreferrer');
+        return true;
+      }
+      return false;
+    }
+    try {
+      const res = await NativePlugin.openExternalUrl({ url });
+      return Boolean(res?.opened);
+    } catch {
+      if (typeof window !== 'undefined') {
+        window.open(url, '_blank', 'noopener,noreferrer');
+        return true;
+      }
+      return false;
     }
   },
 };

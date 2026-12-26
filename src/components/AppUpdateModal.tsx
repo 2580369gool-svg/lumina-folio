@@ -1,4 +1,4 @@
-import { Download, FileText, Sparkles, X } from 'lucide-react';
+import { Copy, Download, ExternalLink, FileText, RefreshCw, Sparkles, X } from 'lucide-react';
 import { triggerLightHaptic } from '../media/haptics';
 import { parseReleaseNotes, type ReleaseUpdateInfo } from '../state/app-updater';
 import { useBackHandler } from '../state/back-stack';
@@ -11,7 +11,10 @@ interface AppUpdateModalProps {
   downloading: boolean;
   downloadProgress: number;
   errorMessage?: string | null;
+  downloadFailed?: boolean;
   onUpdateNow: () => void;
+  onOpenInBrowser?: () => void;
+  onCopyDownloadLink?: () => void;
   onClose: () => void;
 }
 
@@ -29,7 +32,10 @@ export function AppUpdateModal({
   downloading,
   downloadProgress,
   errorMessage,
+  downloadFailed = false,
   onUpdateNow,
+  onOpenInBrowser,
+  onCopyDownloadLink,
   onClose,
 }: AppUpdateModalProps) {
   useBackHandler(open && !downloading, onClose);
@@ -156,45 +162,102 @@ export function AppUpdateModal({
 
         {errorMessage && (
           <div
+            role="alert"
+            className="lg-surface"
             style={{
+              padding: '9px 11px',
+              borderRadius: 12,
+              border: '0.6px solid rgba(248, 113, 113, 0.45)',
               fontSize: '0.74rem',
-              color: '#f87171',
+              color: 'var(--text-primary)',
               marginBottom: 10,
-              lineHeight: 1.5,
+              lineHeight: 1.55,
             }}
           >
-            {errorMessage}
+            <div style={{ color: '#f87171', fontWeight: 600 }}>
+              {downloadFailed ? '当前网络下载超时' : '无法完成安装'}
+            </div>
+            <div style={{ color: 'var(--text-secondary)', marginTop: 2 }}>{errorMessage}</div>
           </div>
         )}
 
-        <div className="row" style={{ gap: 8 }}>
-          <button
-            type="button"
-            className="lg-pill lg-surface"
-            style={{ flex: 1, padding: '10px 12px', fontSize: '0.8rem' }}
-            disabled={downloading}
-            onClick={() => {
-              void triggerLightHaptic();
-              onClose();
-            }}
-          >
-            稍后再说
-          </button>
+        {downloadFailed && !downloading ? (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+            <button
+              type="button"
+              className="btn-primary"
+              style={{ width: '100%', padding: '10px 12px', fontSize: '0.8rem' }}
+              onClick={() => {
+                void triggerLightHaptic();
+                onUpdateNow();
+              }}
+            >
+              <RefreshCw size={14} />
+              <span>重试下载</span>
+            </button>
 
-          <button
-            type="button"
-            className="btn-primary"
-            style={{ flex: 1.3, padding: '10px 12px', fontSize: '0.8rem' }}
-            disabled={downloading}
-            onClick={() => {
-              void triggerLightHaptic();
-              onUpdateNow();
-            }}
-          >
-            <Download size={15} />
-            <span>{downloading ? '下载中...' : '立即更新'}</span>
-          </button>
-        </div>
+            <div className="row" style={{ gap: 7 }}>
+              {onOpenInBrowser && (
+                <button
+                  type="button"
+                  className="lg-pill lg-surface"
+                  style={{ flex: 1, padding: '9px 10px', fontSize: '0.76rem' }}
+                  onClick={() => {
+                    void triggerLightHaptic();
+                    onOpenInBrowser();
+                  }}
+                >
+                  <ExternalLink size={13} />
+                  <span>在浏览器中打开下载</span>
+                </button>
+              )}
+
+              {onCopyDownloadLink && (
+                <button
+                  type="button"
+                  className="lg-pill lg-surface"
+                  style={{ flex: 1, padding: '9px 10px', fontSize: '0.76rem' }}
+                  onClick={() => {
+                    void triggerLightHaptic();
+                    onCopyDownloadLink();
+                  }}
+                >
+                  <Copy size={13} />
+                  <span>复制下载链接</span>
+                </button>
+              )}
+            </div>
+          </div>
+        ) : (
+          <div className="row" style={{ gap: 8 }}>
+            <button
+              type="button"
+              className="lg-pill lg-surface"
+              style={{ flex: 1, padding: '10px 12px', fontSize: '0.8rem' }}
+              disabled={downloading}
+              onClick={() => {
+                void triggerLightHaptic();
+                onClose();
+              }}
+            >
+              稍后再说
+            </button>
+
+            <button
+              type="button"
+              className="btn-primary"
+              style={{ flex: 1.3, padding: '10px 12px', fontSize: '0.8rem' }}
+              disabled={downloading}
+              onClick={() => {
+                void triggerLightHaptic();
+                onUpdateNow();
+              }}
+            >
+              <Download size={15} />
+              <span>{downloading ? '下载中...' : '立即更新'}</span>
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );

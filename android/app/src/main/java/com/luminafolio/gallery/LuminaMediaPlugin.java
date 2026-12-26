@@ -42,13 +42,16 @@ import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
 import java.util.Date;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
@@ -1180,7 +1183,7 @@ public class LuminaMediaPlugin extends Plugin {
             Context ctx = getContext();
             PackageInfo info = ctx.getPackageManager().getPackageInfo(ctx.getPackageName(), 0);
             JSObject res = new JSObject();
-            res.put("versionName", info.versionName != null ? info.versionName : "2.0.1");
+            res.put("versionName", info.versionName != null ? info.versionName : "2.0.2");
             long versionCode =
                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
                     ? info.getLongVersionCode()
@@ -1189,8 +1192,8 @@ public class LuminaMediaPlugin extends Plugin {
             call.resolve(res);
         } catch (Exception ex) {
             JSObject fallback = new JSObject();
-            fallback.put("versionName", "2.0.1");
-            fallback.put("versionCode", 6);
+            fallback.put("versionName", "2.0.2");
+            fallback.put("versionCode", 7);
             call.resolve(fallback);
         }
     }
@@ -1219,171 +1222,281 @@ public class LuminaMediaPlugin extends Plugin {
         });
     }
 
+    private boolean isAllowedPublicHttpsUrl(String rawUrl) {
+        if (rawUrl == null || !rawUrl.startsWith("https://")) return false;
+        try {
+            Uri parsed = Uri.parse(rawUrl);
+            String host = parsed.getHost() != null ? parsed.getHost().toLowerCase(Locale.US) : "";
+            if (host.isEmpty() || !host.contains(".")) return false;
+            if (
+                host.equals("localhost") ||
+                host.endsWith(".local") ||
+                host.startsWith("127.") ||
+                host.startsWith("10.") ||
+                host.startsWith("192.168.") ||
+                host.equals("0.0.0.0")
+            ) {
+                return false;
+            }
+            return true;
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private boolean isValidApkFile(File file) {
+        if (file == null || !file.isFile() || file.length() <= 1024L * 1024L) {
+            return false;
+        }
+        byte[] header = new byte[4];
+        try (FileInputStream fis = new FileInputStream(file)) {
+            int read = fis.read(header);
+            return (
+                read == 4 &&
+                (header[0] & 0xFF) == 0x50 &&
+                (header[1] & 0xFF) == 0x4B &&
+                (header[2] & 0xFF) == 0x03 &&
+                (header[3] & 0xFF) == 0x04
+            );
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    @PluginMethod
+    public void openExternalUrl(PluginCall call) {
+        String url = call.getString("url", "");
+        if (!isAllowedPublicHttpsUrl(url)) {
+            call.reject("无效的外部链接");
+            return;
+        }
+        Activity act = getActivity();
+        if (act == null) {
+            call.reject("无法打开系统浏览器");
+            return;
+        }
+        act.runOnUiThread(() -> {
+            try {
+                Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                act.startActivity(intent);
+                JSObject res = new JSObject();
+                res.put("opened", true);
+                call.resolve(res);
+            } catch (Exception ex) {
+                call.reject("打开浏览器失败: " + ex.getMessage());
+            }
+        });
+    }
+
     @PluginMethod
     public void downloadAndInstallUpdate(PluginCall call) {
-        String downloadUrl = call.getString("url", "");
-        if (downloadUrl == null || !downloadUrl.startsWith("https://")) {
+        Set<String> uniqueUrls = new LinkedHashSet<>();
+        JSArray urlsArr = call.getArray("urls");
+        if (urlsArr != null) {
+            for (int i = 0; i < urlsArr.length(); i++) {
+                String candidate = urlsArr.optString(i, "").trim();
+                if (isAllowedPublicHttpsUrl(candidate)) {
+                    uniqueUrls.add(candidate);
+                }
+            }
+        }
+        String singleUrl = call.getString("url", "");
+        if (singleUrl != null && isAllowedPublicHttpsUrl(singleUrl.trim())) {
+            uniqueUrls.add(singleUrl.trim());
+        }
+
+        if (uniqueUrls.isEmpty()) {
             call.reject("无效的安装包下载地址");
             return;
         }
-        Uri parsed = Uri.parse(downloadUrl);
-        String host = parsed.getHost() != null ? parsed.getHost().toLowerCase() : "";
-        boolean allowedHost =
-            host.equals("github.com") ||
-            host.endsWith(".github.com") ||
-            host.endsWith(".githubusercontent.com");
-        if (!allowedHost) {
-            call.reject("仅允许从 GitHub Releases 官方域名下载更新");
-            return;
-        }
+
+        final List<String> candidateUrls = new ArrayList<>(uniqueUrls);
 
         ioPool.execute(() -> {
-            File targetFile = null;
-            HttpURLConnection conn = null;
-            try {
-                Context ctx = getContext();
-                // Always remove leftover APKs before downloading a new package
-                purgeUpdateCacheDir(ctx);
+            Context ctx = getContext();
+            // Always remove leftover APKs before downloading a new package
+            purgeUpdateCacheDir(ctx);
 
-                File updatesDir = new File(ctx.getCacheDir(), "updates");
-                if (!updatesDir.exists()) {
-                    updatesDir.mkdirs();
-                }
-                targetFile = new File(updatesDir, "lumina-folio-update-" + System.currentTimeMillis() + ".apk");
+            File updatesDir = new File(ctx.getCacheDir(), "updates");
+            if (!updatesDir.exists()) {
+                updatesDir.mkdirs();
+            }
 
-                String currentUrl = downloadUrl;
-                int redirects = 0;
-                while (redirects < 6) {
-                    URL urlObj = new URL(currentUrl);
-                    conn = (HttpURLConnection) urlObj.openConnection();
-                    conn.setConnectTimeout(15000);
-                    conn.setReadTimeout(30000);
-                    conn.setInstanceFollowRedirects(false);
-                    conn.setRequestProperty("Accept", "application/octet-stream");
-                    int code = conn.getResponseCode();
-                    if (
-                        code == HttpURLConnection.HTTP_MOVED_PERM ||
-                        code == HttpURLConnection.HTTP_MOVED_TEMP ||
-                        code == HttpURLConnection.HTTP_SEE_OTHER ||
-                        code == 307 ||
-                        code == 308
-                    ) {
-                        String loc = conn.getHeaderField("Location");
-                        conn.disconnect();
-                        if (loc == null || loc.isEmpty()) {
-                            throw new IllegalStateException("重定向地址为空");
+            File readyApk = null;
+            String succeededUrl = null;
+            long finalTotalBytes = 0;
+            String lastError = "连接超时";
+
+            for (int srcIdx = 0; srcIdx < candidateUrls.size(); srcIdx++) {
+                String startUrl = candidateUrls.get(srcIdx);
+                File attemptFile = new File(
+                    updatesDir,
+                    "lumina-folio-update-" + System.currentTimeMillis() + "-" + srcIdx + ".apk"
+                );
+                HttpURLConnection conn = null;
+                try {
+                    String currentUrl = startUrl;
+                    int redirects = 0;
+                    boolean reachedOk = false;
+
+                    while (redirects < 8) {
+                        if (!isAllowedPublicHttpsUrl(currentUrl)) {
+                            throw new IllegalStateException("重定向目标协议或域名不合法");
                         }
-                        currentUrl = new URL(urlObj, loc).toString();
-                        redirects++;
+                        URL urlObj = new URL(currentUrl);
+                        conn = (HttpURLConnection) urlObj.openConnection();
+                        conn.setConnectTimeout(8000);
+                        conn.setReadTimeout(40000);
+                        conn.setInstanceFollowRedirects(false);
+                        conn.setRequestProperty("Accept", "application/octet-stream, */*");
+                        conn.setRequestProperty("User-Agent", "LuminaFolio-Android");
+                        int code = conn.getResponseCode();
+                        if (
+                            code == HttpURLConnection.HTTP_MOVED_PERM ||
+                            code == HttpURLConnection.HTTP_MOVED_TEMP ||
+                            code == HttpURLConnection.HTTP_SEE_OTHER ||
+                            code == 307 ||
+                            code == 308
+                        ) {
+                            String loc = conn.getHeaderField("Location");
+                            conn.disconnect();
+                            conn = null;
+                            if (loc == null || loc.isEmpty()) {
+                                throw new IllegalStateException("重定向地址为空");
+                            }
+                            currentUrl = new URL(urlObj, loc).toString();
+                            redirects++;
+                            continue;
+                        }
+                        if (code != HttpURLConnection.HTTP_OK) {
+                            throw new IllegalStateException("HTTP " + code);
+                        }
+                        reachedOk = true;
+                        break;
+                    }
+
+                    if (!reachedOk || conn == null) {
+                        throw new IllegalStateException("重定向次数过多或无法建立连接");
+                    }
+
+                    long totalBytes = conn.getContentLengthLong();
+                    long downloaded = 0;
+                    int lastPercent = -1;
+                    long lastEmitMs = 0;
+
+                    try (
+                        InputStream in = conn.getInputStream();
+                        FileOutputStream out = new FileOutputStream(attemptFile)
+                    ) {
+                        byte[] buf = new byte[65536];
+                        int read;
+                        while ((read = in.read(buf)) != -1) {
+                            out.write(buf, 0, read);
+                            downloaded += read;
+                            long now = System.currentTimeMillis();
+                            int pct =
+                                totalBytes > 0
+                                    ? (int) Math.min(99, (downloaded * 100L) / totalBytes)
+                                    : 0;
+                            if (pct != lastPercent && (pct - lastPercent >= 2 || now - lastEmitMs >= 140)) {
+                                lastPercent = pct;
+                                lastEmitMs = now;
+                                JSObject p = new JSObject();
+                                p.put("percent", pct);
+                                p.put("downloadedBytes", downloaded);
+                                p.put("totalBytes", totalBytes);
+                                p.put("sourceIndex", srcIdx);
+                                p.put("sourceCount", candidateUrls.size());
+                                notifyListeners("updateDownloadProgress", p);
+                            }
+                        }
+                        out.flush();
+                    }
+
+                    // Validate APK size (> 1MB) and ZIP/APK magic bytes (50 4B 03 04)
+                    if (!isValidApkFile(attemptFile)) {
+                        attemptFile.delete();
+                        lastError = "安装包完整性校验未通过";
                         continue;
                     }
-                    if (code != HttpURLConnection.HTTP_OK) {
-                        throw new IllegalStateException("下载失败 (HTTP " + code + ")");
-                    }
+
+                    readyApk = attemptFile;
+                    succeededUrl = startUrl;
+                    finalTotalBytes = totalBytes > 0 ? totalBytes : attemptFile.length();
                     break;
-                }
-
-                if (conn == null) {
-                    throw new IllegalStateException("无法建立下载连接");
-                }
-
-                long totalBytes = conn.getContentLengthLong();
-                long downloaded = 0;
-                int lastPercent = -1;
-                long lastEmitMs = 0;
-
-                try (
-                    InputStream in = conn.getInputStream();
-                    FileOutputStream out = new FileOutputStream(targetFile)
-                ) {
-                    byte[] buf = new byte[65536];
-                    int read;
-                    while ((read = in.read(buf)) != -1) {
-                        out.write(buf, 0, read);
-                        downloaded += read;
-                        long now = System.currentTimeMillis();
-                        int pct = totalBytes > 0 ? (int) Math.min(99, (downloaded * 100L) / totalBytes) : 0;
-                        if (pct != lastPercent && (pct - lastPercent >= 2 || now - lastEmitMs >= 140)) {
-                            lastPercent = pct;
-                            lastEmitMs = now;
-                            JSObject p = new JSObject();
-                            p.put("percent", pct);
-                            p.put("downloadedBytes", downloaded);
-                            p.put("totalBytes", totalBytes);
-                            notifyListeners("updateDownloadProgress", p);
-                        }
+                } catch (Exception ex) {
+                    if (attemptFile.exists()) {
+                        attemptFile.delete();
                     }
-                    out.flush();
-                }
-
-                if (targetFile.length() < 100 * 1024) {
-                    targetFile.delete();
-                    call.reject("下载的安装包不完整，请重试");
-                    return;
-                }
-
-                JSObject doneProgress = new JSObject();
-                doneProgress.put("percent", 100);
-                doneProgress.put("downloadedBytes", targetFile.length());
-                doneProgress.put("totalBytes", totalBytes > 0 ? totalBytes : targetFile.length());
-                notifyListeners("updateDownloadProgress", doneProgress);
-
-                final File apkReady = targetFile;
-                Activity act = getActivity();
-                if (act == null) {
-                    call.reject("无法获取当前界面以启动安装器");
-                    return;
-                }
-
-                act.runOnUiThread(() -> {
-                    try {
-                        if (
-                            Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-                            !ctx.getPackageManager().canRequestPackageInstalls()
-                        ) {
-                            Intent permIntent = new Intent(
-                                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                                Uri.parse("package:" + ctx.getPackageName())
-                            );
-                            permIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                            ctx.startActivity(permIntent);
-                            JSObject res = new JSObject();
-                            res.put("status", "needs_permission");
-                            res.put("apkPath", apkReady.getAbsolutePath());
-                            call.resolve(res);
-                            return;
-                        }
-
-                        Uri apkUri = FileProvider.getUriForFile(
-                            ctx,
-                            ctx.getPackageName() + ".fileprovider",
-                            apkReady
-                        );
-                        Intent installIntent = new Intent(Intent.ACTION_VIEW);
-                        installIntent.setDataAndType(apkUri, "application/vnd.android.package-archive");
-                        installIntent.addFlags(
-                            Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION
-                        );
-                        ctx.startActivity(installIntent);
-
-                        JSObject res = new JSObject();
-                        res.put("status", "installer_launched");
-                        res.put("apkPath", apkReady.getAbsolutePath());
-                        call.resolve(res);
-                    } catch (Exception ex) {
-                        call.reject("调起系统安装器失败: " + ex.getMessage());
+                    lastError = ex.getMessage() != null ? ex.getMessage() : "下载超时";
+                } finally {
+                    if (conn != null) {
+                        conn.disconnect();
                     }
-                });
-            } catch (Exception ex) {
-                if (targetFile != null && targetFile.exists()) {
-                    targetFile.delete();
-                }
-                call.reject("更新包下载失败: " + ex.getMessage());
-            } finally {
-                if (conn != null) {
-                    conn.disconnect();
                 }
             }
+
+            if (readyApk == null) {
+                call.reject("当前网络下载超时: " + lastError);
+                return;
+            }
+
+            JSObject doneProgress = new JSObject();
+            doneProgress.put("percent", 100);
+            doneProgress.put("downloadedBytes", readyApk.length());
+            doneProgress.put("totalBytes", finalTotalBytes);
+            notifyListeners("updateDownloadProgress", doneProgress);
+
+            final File apkReady = readyApk;
+            final String resolvedSourceUrl = succeededUrl;
+            Activity act = getActivity();
+            if (act == null) {
+                call.reject("无法获取当前界面以启动安装器");
+                return;
+            }
+
+            act.runOnUiThread(() -> {
+                try {
+                    if (
+                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                        !ctx.getPackageManager().canRequestPackageInstalls()
+                    ) {
+                        Intent permIntent = new Intent(
+                            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                            Uri.parse("package:" + ctx.getPackageName())
+                        );
+                        permIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        ctx.startActivity(permIntent);
+                        JSObject res = new JSObject();
+                        res.put("status", "needs_permission");
+                        res.put("apkPath", apkReady.getAbsolutePath());
+                        res.put("usedUrl", resolvedSourceUrl);
+                        call.resolve(res);
+                        return;
+                    }
+
+                    Uri apkUri = FileProvider.getUriForFile(
+                        ctx,
+                        ctx.getPackageName() + ".fileprovider",
+                        apkReady
+                    );
+                    Intent installIntent = new Intent(Intent.ACTION_VIEW);
+                    installIntent.setDataAndType(apkUri, "application/vnd.android.package-archive");
+                    installIntent.addFlags(
+                        Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    );
+                    ctx.startActivity(installIntent);
+
+                    JSObject res = new JSObject();
+                    res.put("status", "installer_launched");
+                    res.put("apkPath", apkReady.getAbsolutePath());
+                    res.put("usedUrl", resolvedSourceUrl);
+                    call.resolve(res);
+                } catch (Exception ex) {
+                    call.reject("调起系统安装器失败: " + ex.getMessage());
+                }
+            });
         });
     }
 }

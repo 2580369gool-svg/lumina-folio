@@ -80,6 +80,7 @@ export function App({ fsOverride, previewOverride }: AppProps) {
   const [downloadingUpdate, setDownloadingUpdate] = useState(false);
   const [updateProgress, setUpdateProgress] = useState(0);
   const [updateError, setUpdateError] = useState<string | null>(null);
+  const [updateDownloadFailed, setUpdateDownloadFailed] = useState(false);
 
   useEffect(() => {
     installGlobalBackListener();
@@ -102,6 +103,7 @@ export function App({ fsOverride, previewOverride }: AppProps) {
           if (res.status === 'update-available') {
             setPendingUpdate(res.release);
             setUpdateError(null);
+            setUpdateDownloadFailed(false);
             setUpdateModalOpen(true);
           }
         });
@@ -240,6 +242,7 @@ export function App({ fsOverride, previewOverride }: AppProps) {
       if (res.status === 'update-available') {
         setPendingUpdate(res.release);
         setUpdateError(null);
+        setUpdateDownloadFailed(false);
         setUpdateModalOpen(true);
       } else if (res.status === 'up-to-date') {
         showNotice(`当前已是最新版本 (v${res.currentVersion})`);
@@ -256,21 +259,46 @@ export function App({ fsOverride, previewOverride }: AppProps) {
     setDownloadingUpdate(true);
     setUpdateProgress(2);
     setUpdateError(null);
+    setUpdateDownloadFailed(false);
+    const urls =
+      pendingUpdate.candidateApkUrls && pendingUpdate.candidateApkUrls.length > 0
+        ? pendingUpdate.candidateApkUrls
+        : [pendingUpdate.apkUrl];
     try {
-      const res = await luminaMediaBridge.downloadAndInstallUpdate(pendingUpdate.apkUrl, (p) => {
+      const res = await luminaMediaBridge.downloadAndInstallUpdate(urls, (p) => {
         setUpdateProgress(p.percent);
       });
       if (res.status === 'needs_permission') {
+        setUpdateDownloadFailed(false);
         setUpdateError('请先在系统设置中开启“允许安装未知应用”，返回后再次点击“立即更新”');
       } else {
         setUpdateModalOpen(false);
         showNotice('安装包已就绪，请按系统提示完成覆盖安装');
       }
-    } catch (err) {
-      setUpdateError(err instanceof Error ? err.message : '更新下载失败，请稍后重试');
+    } catch {
+      setUpdateDownloadFailed(true);
+      setUpdateError('所有下载节点均超时或不可用，可重试、改用浏览器下载或复制链接。');
     } finally {
       setDownloadingUpdate(false);
     }
+  };
+
+  const handleOpenUpdateInBrowser = () => {
+    if (!pendingUpdate) return;
+    const browserTarget =
+      pendingUpdate.candidateApkUrls?.[0] || pendingUpdate.apkUrl || pendingUpdate.htmlUrl;
+    if (!browserTarget) return;
+    void luminaMediaBridge.openExternalUrl(browserTarget);
+  };
+
+  const handleCopyUpdateLink = () => {
+    if (!pendingUpdate) return;
+    const link = pendingUpdate.apkUrl || pendingUpdate.htmlUrl;
+    if (!link) return;
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      void navigator.clipboard.writeText(link).catch(() => undefined);
+    }
+    showNotice('已复制安装包下载链接');
   };
 
   const triggerSystemFilePicker = () => {
@@ -662,7 +690,10 @@ export function App({ fsOverride, previewOverride }: AppProps) {
         downloading={downloadingUpdate}
         downloadProgress={updateProgress}
         errorMessage={updateError}
+        downloadFailed={updateDownloadFailed}
         onUpdateNow={() => void handleInstallUpdate()}
+        onOpenInBrowser={handleOpenUpdateInBrowser}
+        onCopyDownloadLink={handleCopyUpdateLink}
         onClose={() => setUpdateModalOpen(false)}
       />
     </>
