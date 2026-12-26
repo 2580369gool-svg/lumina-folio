@@ -7,7 +7,7 @@ import {
   resetScrollLockForTests,
   useScrollLock,
 } from '../src/state/scroll-lock';
-import { applyThemeToDocument, runThemeBreatheTransition } from '../src/state/theme-manager';
+import { applyThemeToDocument, runThemeShellTransition } from '../src/state/theme-manager';
 
 afterEach(() => {
   cleanup();
@@ -72,26 +72,39 @@ describe('v2 System UX: Reference-Counted Scroll Lock, Haptics Toggle, Selection
     uninstall();
   });
 
-  it('applies dark and light Liquid Glass data-theme cleanly with full-screen synchronized breathing crossfade', () => {
+  it('applies underlying backdrop & shell breathing transition without full-screen veil, syncs native bars immediately, and clears class on rapid taps', () => {
     vi.useFakeTimers();
     try {
       expect(applyThemeToDocument('dark')).toBe('dark');
       expect(document.documentElement.dataset.theme).toBe('dark');
-      expect(document.querySelector('.theme-ripple-wave')).toBeNull();
 
       const onCommit = vi.fn();
+      const onNative = vi.fn();
       const onAfter = vi.fn();
-      runThemeBreatheTransition('light', onCommit, onAfter);
+      runThemeShellTransition('light', onCommit, onNative, onAfter);
 
-      expect(document.querySelector('.theme-breathe-veil.to-light')).toBeTruthy();
-      vi.advanceTimersByTime(165);
+      // Immediate theme flip & status bar sync at t=0ms, zero full-screen veil over photos
       expect(document.documentElement.dataset.theme).toBe('light');
+      expect(document.documentElement.classList.contains('theme-transitioning')).toBe(true);
+      expect(document.querySelector('.theme-breathe-veil')).toBeNull();
+      expect(document.querySelector('.theme-ripple-wave')).toBeNull();
       expect(onCommit).toHaveBeenCalledWith('light');
+      expect(onNative).toHaveBeenCalledWith('light');
       expect(onAfter).not.toHaveBeenCalled();
 
-      vi.advanceTimersByTime(280);
-      expect(document.querySelector('.theme-breathe-veil')).toBeNull();
-      expect(onAfter).toHaveBeenCalledWith('light');
+      // Rapid second tap before 450ms resets timer cleanly without dangling class
+      vi.advanceTimersByTime(200);
+      runThemeShellTransition('dark', onCommit, onNative, onAfter);
+      expect(document.documentElement.dataset.theme).toBe('dark');
+      expect(document.documentElement.classList.contains('theme-transitioning')).toBe(true);
+      expect(onNative).toHaveBeenLastCalledWith('dark');
+
+      vi.advanceTimersByTime(300);
+      expect(document.documentElement.classList.contains('theme-transitioning')).toBe(true);
+      vi.advanceTimersByTime(160);
+      expect(document.documentElement.classList.contains('theme-transitioning')).toBe(false);
+      expect(onAfter).toHaveBeenCalledTimes(1);
+      expect(onAfter).toHaveBeenCalledWith('dark');
     } finally {
       vi.useRealTimers();
     }

@@ -29,7 +29,7 @@ import {
   type ReleaseUpdateInfo,
 } from './state/app-updater';
 import { installGlobalBackListener } from './state/back-stack';
-import { applyThemeToDocument, runThemeBreatheTransition } from './state/theme-manager';
+import { applyThemeToDocument, runThemeShellTransition } from './state/theme-manager';
 import { useLibraryStore } from './state/use-library-store';
 import type { HeroOriginRect } from './state/viewer-gesture-machine';
 import type { FsAdapter } from './storage/platform-fs';
@@ -182,13 +182,15 @@ export function App({ fsOverride, previewOverride }: AppProps) {
   }, [activeTab, spectrumOpen]);
 
   const handleSwitchTheme = (nextMode: ThemeMode) => {
-    runThemeBreatheTransition(
+    runThemeShellTransition(
       nextMode,
       (eff) => {
         setEffectiveTheme(eff);
       },
       (eff) => {
         void luminaMediaBridge.setSystemBarsAppearance(eff);
+      },
+      () => {
         void store.updateSettings({ themeMode: nextMode });
       }
     );

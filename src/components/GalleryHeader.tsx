@@ -119,7 +119,9 @@ export function GalleryHeader({
                 onToggleTheme();
               }}
             >
-              {effectiveTheme === 'light' ? <Moon size={14} /> : <Sun size={14} />}
+              <span key={effectiveTheme} className="theme-icon-breathe">
+                {effectiveTheme === 'light' ? <Moon size={14} /> : <Sun size={14} />}
+              </span>
             </button>
           )}
 

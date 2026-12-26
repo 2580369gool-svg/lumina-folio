@@ -21,8 +21,7 @@ function buildAmbientGradient(palette: [string, string, string], intensity: numb
   return `
     radial-gradient(circle at 18% 14%, ${a}${alphaA} 0%, transparent 56%),
     radial-gradient(circle at 84% 82%, ${b}${alphaB} 0%, transparent 58%),
-    radial-gradient(circle at 50% 46%, ${c}${alphaC} 0%, transparent 62%),
-    var(--bg-obsidian)
+    radial-gradient(circle at 50% 46%, ${c}${alphaC} 0%, transparent 62%)
   `;
 }
 
