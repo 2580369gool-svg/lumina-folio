@@ -19,7 +19,6 @@ import { useState } from 'react';
 import { triggerLightHaptic } from '../media/haptics';
 import { useBackHandler } from '../state/back-stack';
 import { useScrollLock } from '../state/scroll-lock';
-import { extractRippleOriginFromEvent, type ThemeRippleOrigin } from '../state/theme-manager';
 import type {
   Album,
   AppSettings,
@@ -61,7 +60,7 @@ interface GalleryHeaderProps {
   albums: Album[];
   onStartSlideshow: () => void;
   onOpenAlbumManager: () => void;
-  onToggleTheme?: (origin?: ThemeRippleOrigin) => void;
+  onToggleTheme?: () => void;
 }
 
 export function GalleryHeader({
@@ -115,9 +114,9 @@ export function GalleryHeader({
               title={effectiveTheme === 'light' ? '切换为暗夜黑曜' : '切换为晨雾冰晶'}
               className="lg-pill lg-surface icon-btn"
               style={{ width: 32, height: 32 }}
-              onClick={(e) => {
+              onClick={() => {
                 void triggerLightHaptic();
-                onToggleTheme(extractRippleOriginFromEvent(e));
+                onToggleTheme();
               }}
             >
               {effectiveTheme === 'light' ? <Moon size={14} /> : <Sun size={14} />}

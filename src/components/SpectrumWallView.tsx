@@ -4,7 +4,6 @@ import { triggerLightHaptic } from '../media/haptics';
 import {
   buildFallbackPaletteEntry,
   COLOR_FAMILY_OPTIONS,
-  getPhotoColorFamilies,
   sortPhotosBySpectrum,
   type ColorFamily,
   type PhotoPaletteEntry,
@@ -49,9 +48,7 @@ export const SpectrumWallView = memo(function SpectrumWallView({
     };
     for (const p of photos) {
       const entry = palettes[p.id] ?? buildFallbackPaletteEntry(p);
-      for (const fam of getPhotoColorFamilies(entry)) {
-        counts[fam] += 1;
-      }
+      counts[entry.family] += 1;
     }
     return counts;
   }, [photos, palettes]);

@@ -11,6 +11,7 @@ interface BlindBoxModalProps {
   open: boolean;
   photos: PhotoItem[];
   thumbUrls: Record<string, string>;
+  transitionDir?: 'forward' | 'backward';
   onClose: () => void;
   onInspectInViewer: (photo: PhotoItem) => void;
 }
@@ -31,6 +32,7 @@ export function BlindBoxModal({
   open,
   photos,
   thumbUrls,
+  transitionDir = 'forward',
   onClose,
   onInspectInViewer,
 }: BlindBoxModalProps) {
@@ -72,7 +74,11 @@ export function BlindBoxModal({
   const fanCount = fanDeck.length;
 
   return (
-    <div className="blindbox-root">
+    <div
+      className={`blindbox-root ${
+        transitionDir === 'backward' ? 'anim-page-enter-prev' : 'anim-page-enter-next'
+      }`}
+    >
       <AmbientBackdrop palette={activePalette} intensity={1.15} />
       <div className="blindbox-spotlight" />
 

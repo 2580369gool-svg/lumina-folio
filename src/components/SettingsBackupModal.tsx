@@ -14,7 +14,6 @@ import { triggerLightHaptic } from '../media/haptics';
 import { luminaMediaBridge, type LuminaPermissionsStatus } from '../native/lumina-media';
 import { useBackHandler } from '../state/back-stack';
 import { useScrollLock } from '../state/scroll-lock';
-import { extractRippleOriginFromEvent, type ThemeRippleOrigin } from '../state/theme-manager';
 import type { LibraryStorageStats } from '../storage/library-repo';
 import type { AppSettings, HapticLevel, LibrarySnapshot, ThemeMode } from '../types/library';
 
@@ -24,10 +23,11 @@ interface SettingsBackupModalProps {
   storageStats: LibraryStorageStats;
   currentVersion?: string;
   checkingUpdate?: boolean;
+  transitionDir?: 'forward' | 'backward';
   onCheckUpdate?: () => void;
   onClose: () => void;
   onUpdateSettings: (patch: Partial<AppSettings>) => Promise<AppSettings>;
-  onSwitchTheme?: (mode: ThemeMode, origin?: ThemeRippleOrigin) => void;
+  onSwitchTheme?: (mode: ThemeMode) => void;
   onNotify: (msg: string) => void;
 }
 
@@ -43,6 +43,7 @@ export function SettingsBackupModal({
   storageStats,
   currentVersion = '2.0.3',
   checkingUpdate = false,
+  transitionDir = 'forward',
   onCheckUpdate,
   onClose,
   onUpdateSettings,
@@ -112,8 +113,13 @@ export function SettingsBackupModal({
   const permOk = perms.photos === 'all' && perms.camera;
 
   return (
-    <div className="modal-overlay" onClick={onClose}>
-      <div className="modal-card lg-sheet anim-modal" onClick={(e) => e.stopPropagation()}>
+    <div className="modal-overlay anim-modal-overlay-fade" onClick={onClose}>
+      <div
+        className={`modal-card lg-sheet ${
+          transitionDir === 'backward' ? 'anim-page-enter-prev' : 'anim-page-enter-next'
+        }`}
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="sheet-title" style={{ flexShrink: 0 }}>
           <span>设置</span>
           <button type="button" aria-label="关闭" className="lg-pill icon-btn" onClick={onClose}>
@@ -176,10 +182,10 @@ export function SettingsBackupModal({
                     type="button"
                     className={`lg-pill ${s.themeMode === mode ? 'active' : ''}`}
                     style={{ padding: '4px 9px', fontSize: '0.72rem' }}
-                    onClick={(e) => {
+                    onClick={() => {
                       void triggerLightHaptic();
                       if (onSwitchTheme) {
-                        onSwitchTheme(mode, extractRippleOriginFromEvent(e));
+                        onSwitchTheme(mode);
                       } else {
                         void onUpdateSettings({ themeMode: mode });
                       }

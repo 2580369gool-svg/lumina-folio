@@ -211,12 +211,70 @@
   }
 }
 
+@keyframes pageCardEnterNext {
+  0% {
+    opacity: 0;
+    transform: translate3d(46px, 0, 0) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes pageCardEnterPrev {
+  0% {
+    opacity: 0;
+    transform: translate3d(-46px, 0, 0) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes pageCardGhostOutLeft {
+  0% {
+    opacity: 0.44;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(-48px, 0, 0) scale(0.945);
+  }
+}
+
+@keyframes pageCardGhostOutRight {
+  0% {
+    opacity: 0.44;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(48px, 0, 0) scale(0.945);
+  }
+}
+
 .anim-reveal {
   animation: cardRevealUp 0.34s var(--spring-smooth) both;
 }
 
 .anim-modal {
   animation: modalPopIn 0.28s var(--spring-smooth) both;
+}
+
+.anim-page-enter-next {
+  animation: pageCardEnterNext 0.34s var(--spring-smooth) both;
+  will-change: transform, opacity;
+}
+
+.anim-page-enter-prev {
+  animation: pageCardEnterPrev 0.34s var(--spring-smooth) both;
+  will-change: transform, opacity;
+}
+
+.anim-modal-overlay-fade {
+  animation: fadeIn 0.22s ease both;
 }
 
 .anim-blindbox {
