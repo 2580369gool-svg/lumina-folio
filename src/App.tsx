@@ -29,7 +29,7 @@ import {
   type ReleaseUpdateInfo,
 } from './state/app-updater';
 import { installGlobalBackListener } from './state/back-stack';
-import { applyThemeToDocument } from './state/theme-manager';
+import { applyThemeToDocument, runThemeBreatheTransition } from './state/theme-manager';
 import { useLibraryStore } from './state/use-library-store';
 import type { HeroOriginRect } from './state/viewer-gesture-machine';
 import type { FsAdapter } from './storage/platform-fs';
@@ -181,24 +181,17 @@ export function App({ fsOverride, previewOverride }: AppProps) {
     }
   }, [activeTab, spectrumOpen]);
 
-  const themePersistTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (themePersistTimerRef.current) clearTimeout(themePersistTimerRef.current);
-    };
-  }, []);
-
   const handleSwitchTheme = (nextMode: ThemeMode) => {
-    const eff = applyThemeToDocument(nextMode, (resolved) => {
-      void luminaMediaBridge.setSystemBarsAppearance(resolved);
-    });
-    setEffectiveTheme(eff);
-    if (themePersistTimerRef.current) clearTimeout(themePersistTimerRef.current);
-    themePersistTimerRef.current = setTimeout(() => {
-      themePersistTimerRef.current = null;
-      void store.updateSettings({ themeMode: nextMode });
-    }, 90);
+    runThemeBreatheTransition(
+      nextMode,
+      (eff) => {
+        setEffectiveTheme(eff);
+      },
+      (eff) => {
+        void luminaMediaBridge.setSystemBarsAppearance(eff);
+        void store.updateSettings({ themeMode: nextMode });
+      }
+    );
   };
 
   // Background non-blocking incremental 5-color palette extraction from small thumbnails only

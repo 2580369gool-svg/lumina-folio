@@ -7,7 +7,7 @@ import {
   resetScrollLockForTests,
   useScrollLock,
 } from '../src/state/scroll-lock';
-import { applyThemeToDocument } from '../src/state/theme-manager';
+import { applyThemeToDocument, runThemeBreatheTransition } from '../src/state/theme-manager';
 
 afterEach(() => {
   cleanup();
@@ -72,11 +72,28 @@ describe('v2 System UX: Reference-Counted Scroll Lock, Haptics Toggle, Selection
     uninstall();
   });
 
-  it('applies dark and light Liquid Glass data-theme attribute cleanly for full-screen gradient transition', () => {
-    expect(applyThemeToDocument('light')).toBe('light');
-    expect(document.documentElement.dataset.theme).toBe('light');
-    expect(document.querySelector('.theme-ripple-wave')).toBeNull();
-    expect(applyThemeToDocument('dark')).toBe('dark');
-    expect(document.documentElement.dataset.theme).toBe('dark');
+  it('applies dark and light Liquid Glass data-theme cleanly with full-screen synchronized breathing crossfade', () => {
+    vi.useFakeTimers();
+    try {
+      expect(applyThemeToDocument('dark')).toBe('dark');
+      expect(document.documentElement.dataset.theme).toBe('dark');
+      expect(document.querySelector('.theme-ripple-wave')).toBeNull();
+
+      const onCommit = vi.fn();
+      const onAfter = vi.fn();
+      runThemeBreatheTransition('light', onCommit, onAfter);
+
+      expect(document.querySelector('.theme-breathe-veil.to-light')).toBeTruthy();
+      vi.advanceTimersByTime(165);
+      expect(document.documentElement.dataset.theme).toBe('light');
+      expect(onCommit).toHaveBeenCalledWith('light');
+      expect(onAfter).not.toHaveBeenCalled();
+
+      vi.advanceTimersByTime(280);
+      expect(document.querySelector('.theme-breathe-veil')).toBeNull();
+      expect(onAfter).toHaveBeenCalledWith('light');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

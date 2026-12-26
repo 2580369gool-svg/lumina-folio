@@ -77,6 +77,40 @@ html.theme-syncing *::after {
   transition: none !important;
 }
 
+/* Pure GPU 120Hz full-screen breathing crossfade veil (opacity only, zero backdrop-filter) */
+.theme-breathe-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  pointer-events: none;
+  opacity: 0;
+  will-change: opacity;
+  transition: opacity 0.16s cubic-bezier(0.37, 0, 0.63, 1);
+}
+.theme-breathe-veil.to-dark {
+  background: linear-gradient(
+    180deg,
+    rgba(6, 7, 11, 0.94) 0%,
+    rgba(12, 15, 24, 0.9) 55%,
+    rgba(6, 7, 11, 0.94) 100%
+  );
+}
+.theme-breathe-veil.to-light {
+  background: linear-gradient(
+    180deg,
+    rgba(238, 241, 247, 0.94) 0%,
+    rgba(246, 248, 253, 0.88) 55%,
+    rgba(232, 237, 246, 0.94) 100%
+  );
+}
+.theme-breathe-veil.is-inhale {
+  opacity: 0.92;
+}
+.theme-breathe-veil.is-exhale {
+  opacity: 0;
+  transition: opacity 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
 #root {
   width: 100%;
   min-height: 100dvh;
