@@ -87,6 +87,8 @@ export const AmbientBackdrop = memo(function AmbientBackdrop({ palette, intensit
 
   return (
     <div aria-hidden className={`ambient-root${local ? ' is-local' : ''}`}>
+      <div className="ambient-theme-dark" />
+      <div className="ambient-theme-light" />
       <div className="ambient-layer" style={{ background: layers.base, opacity: 1 }} />
       {layers.overlay && (
         <div

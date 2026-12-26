@@ -11,7 +11,33 @@ export function resolveEffectiveTheme(mode: ThemeMode): 'dark' | 'light' {
   return 'dark';
 }
 
-let themeTransitionTimer: ReturnType<typeof setTimeout> | null = null;
+let nativeSyncRafId: number | null = null;
+let persistTimerId: ReturnType<typeof setTimeout> | null = null;
+
+function syncNativeSystemBarsAsync(
+  effective: 'dark' | 'light',
+  onNativeSync?: (effective: 'dark' | 'light') => void
+): void {
+  const run = () => {
+    nativeSyncRafId = null;
+    if (typeof window !== 'undefined' && Capacitor.isNativePlatform()) {
+      // Capacitor StatusBar: Style.Light means dark icons on a light background; Style.Dark means light icons on dark background
+      void StatusBar.setStyle({ style: effective === 'light' ? Style.Light : Style.Dark }).catch(
+        () => undefined
+      );
+    }
+    onNativeSync?.(effective);
+  };
+
+  if (typeof requestAnimationFrame === 'function') {
+    if (nativeSyncRafId !== null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(nativeSyncRafId);
+    }
+    nativeSyncRafId = requestAnimationFrame(run);
+  } else {
+    run();
+  }
+}
 
 export function applyThemeToDocument(
   mode: ThemeMode,
@@ -25,65 +51,36 @@ export function applyThemeToDocument(
       metaTheme.setAttribute('content', effective === 'light' ? '#EEF1F7' : '#06070B');
     }
   }
-  if (typeof window !== 'undefined' && Capacitor.isNativePlatform()) {
-    // Capacitor StatusBar: Style.Light means dark icons on a light background; Style.Dark means light icons on dark background
-    void StatusBar.setStyle({ style: effective === 'light' ? Style.Light : Style.Dark }).catch(
-      () => undefined
-    );
-  }
-  onNativeSync?.(effective);
+  syncNativeSystemBarsAsync(effective, onNativeSync);
   return effective;
 }
 
 /**
- * Underlying backdrop + UI shell breathing theme transition.
- * - Zero top-level full-screen veil, zero opacity/filter change on photos.
- * - Immediately syncs Capacitor StatusBar & native system bars at t=0ms.
- * - Temporarily mounts `.theme-transitioning` on <html> for 450ms (cleared safely on rapid taps)
- *   so 120Hz scrolling and 3D gestures incur zero steady-state transition overhead.
+ * Pure GPU 120Hz theme switch:
+ * - Flips `data-theme` immediately so text/borders/glass shells snap cleanly without muddy mid-tones
+ *   or per-frame backdrop-filter repainting, while the underlying `.ambient-theme-light` GPU layer
+ *   fades opacity (0 <-> 1) in 280ms beneath all photos.
+ * - Defers Capacitor StatusBar IPC to the next animation frame so tap launch frame never stalls.
+ * - Persists settings after the 280ms GPU backdrop fade finishes (debounced across rapid taps).
  */
-export function runThemeShellTransition(
+export function runThemeSwitch(
   nextMode: ThemeMode,
   commitThemeDom: (effective: 'dark' | 'light') => void,
   onNativeSync?: (effective: 'dark' | 'light') => void,
-  onAfterTransition?: (effective: 'dark' | 'light') => void
+  onAfterPersist?: (effective: 'dark' | 'light') => void
 ): void {
-  if (themeTransitionTimer) {
-    clearTimeout(themeTransitionTimer);
-    themeTransitionTimer = null;
+  if (persistTimerId) {
+    clearTimeout(persistTimerId);
+    persistTimerId = null;
   }
 
-  const nextEffective = resolveEffectiveTheme(nextMode);
+  const effective = applyThemeToDocument(nextMode, onNativeSync);
+  commitThemeDom(effective);
 
-  if (typeof document === 'undefined' || typeof window === 'undefined') {
-    applyThemeToDocument(nextMode, onNativeSync);
-    commitThemeDom(nextEffective);
-    onAfterTransition?.(nextEffective);
-    return;
+  if (onAfterPersist) {
+    persistTimerId = setTimeout(() => {
+      persistTimerId = null;
+      onAfterPersist(effective);
+    }, 300);
   }
-
-  const root = document.documentElement;
-  const currentEffective = root.dataset.theme;
-  const reducedMotion =
-    typeof window.matchMedia === 'function' &&
-    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-  if (reducedMotion || currentEffective === nextEffective) {
-    root.classList.remove('theme-transitioning');
-    applyThemeToDocument(nextMode, onNativeSync);
-    commitThemeDom(nextEffective);
-    onAfterTransition?.(nextEffective);
-    return;
-  }
-
-  // Mount transitioning class first, then flip data-theme & sync native status bar immediately
-  root.classList.add('theme-transitioning');
-  applyThemeToDocument(nextMode, onNativeSync);
-  commitThemeDom(nextEffective);
-
-  themeTransitionTimer = setTimeout(() => {
-    themeTransitionTimer = null;
-    root.classList.remove('theme-transitioning');
-    onAfterTransition?.(nextEffective);
-  }, 450);
 }

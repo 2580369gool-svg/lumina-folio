@@ -4,13 +4,31 @@
   inset: 0;
   z-index: 0;
   pointer-events: none;
-  background-color: var(--bg-obsidian);
+  background-color: #06070b;
   overflow: hidden;
 }
 .ambient-root.is-local {
   position: absolute;
   width: 100%;
   height: 100%;
+}
+.ambient-theme-dark,
+.ambient-theme-light {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.ambient-theme-dark {
+  background-color: #06070b;
+}
+.ambient-theme-light {
+  background-color: #eef1f7;
+  opacity: 0;
+  transform: translateZ(0);
+  transition: opacity 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+:root[data-theme='light'] .ambient-theme-light {
+  opacity: 1;
 }
 .ambient-layer {
   position: absolute;
@@ -1206,6 +1224,7 @@ video::-webkit-media-controls-overlay-play-button {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 6px;
+  contain: layout style;
 }
 .spectrum-cell {
   position: relative;

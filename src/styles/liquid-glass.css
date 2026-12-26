@@ -69,44 +69,6 @@ body {
   overflow-y: visible;
 }
 
-/* Temporary scoped theme breathing transition (mounted 450ms only during theme switch; never alters photo img/video) */
-html.theme-transitioning,
-html.theme-transitioning body,
-html.theme-transitioning .ambient-root {
-  transition:
-    background-color 420ms cubic-bezier(0.4, 0, 0.2, 1),
-    color 400ms cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-html.theme-transitioning .lg-surface,
-html.theme-transitioning .lg-sheet,
-html.theme-transitioning .lg-pill,
-html.theme-transitioning .dock,
-html.theme-transitioning .dock-btn,
-html.theme-transitioning .dock-add-pill,
-html.theme-transitioning .gallery-header::before,
-html.theme-transitioning .edge-blur-top,
-html.theme-transitioning .edge-blur-bottom,
-html.theme-transitioning .gallery-eyebrow,
-html.theme-transitioning .gallery-title,
-html.theme-transitioning .gallery-byline,
-html.theme-transitioning .spectrum-title,
-html.theme-transitioning .spectrum-sub,
-html.theme-transitioning .spectrum-count,
-html.theme-transitioning .view-switch button,
-html.theme-transitioning .glass-input,
-html.theme-transitioning .glass-textarea,
-html.theme-transitioning .glass-select,
-html.theme-transitioning .modal-card,
-html.theme-transitioning .sheet-title,
-html.theme-transitioning .empty-state {
-  transition:
-    background-color 400ms cubic-bezier(0.4, 0, 0.2, 1),
-    color 400ms cubic-bezier(0.4, 0, 0.2, 1),
-    border-color 400ms cubic-bezier(0.4, 0, 0.2, 1),
-    box-shadow 400ms cubic-bezier(0.4, 0, 0.2, 1);
-}
-
 @keyframes themeIconBreathe {
   0% {
     opacity: 0.35;
@@ -122,7 +84,7 @@ html.theme-transitioning .empty-state {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  animation: themeIconBreathe 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: themeIconBreathe 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 #root {
@@ -184,11 +146,7 @@ select {
   font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
-  transition:
-    transform 0.18s var(--spring-tactile),
-    background-color 0.2s ease,
-    color 0.2s ease,
-    border-color 0.2s ease;
+  transition: transform 0.18s var(--spring-tactile);
 }
 
 .lg-pill:active {
@@ -387,6 +345,7 @@ select {
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 10px;
   align-items: start;
+  contain: layout style;
 }
 
 .masonry-col {
@@ -420,6 +379,7 @@ select {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 8px;
+  contain: layout style;
 }
 
 /* ==================== Bulletproof Separated 3D Photo Slab Planes ==================== */

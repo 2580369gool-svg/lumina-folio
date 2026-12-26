@@ -1,5 +1,6 @@
 import { cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { AmbientBackdrop } from '../src/components/AmbientBackdrop';
 import { getGlobalHapticLevel, setGlobalHapticLevel, triggerLightHaptic } from '../src/media/haptics';
 import {
   getScrollLockCount,
@@ -7,7 +8,7 @@ import {
   resetScrollLockForTests,
   useScrollLock,
 } from '../src/state/scroll-lock';
-import { applyThemeToDocument, runThemeShellTransition } from '../src/state/theme-manager';
+import { applyThemeToDocument, runThemeSwitch } from '../src/state/theme-manager';
 
 afterEach(() => {
   cleanup();
@@ -72,40 +73,50 @@ describe('v2 System UX: Reference-Counted Scroll Lock, Haptics Toggle, Selection
     uninstall();
   });
 
-  it('applies underlying backdrop & shell breathing transition without full-screen veil, syncs native bars immediately, and clears class on rapid taps', () => {
+  it('switches data-theme immediately for pure GPU dual-backdrop fade, defers native StatusBar sync to next rAF, and renders dual theme layers', () => {
     vi.useFakeTimers();
+    const rafQueue: FrameRequestCallback[] = [];
+    const origRaf = window.requestAnimationFrame;
+    const origCancelRaf = window.cancelAnimationFrame;
+    window.requestAnimationFrame = ((cb: FrameRequestCallback) => {
+      rafQueue.push(cb);
+      return rafQueue.length;
+    }) as typeof window.requestAnimationFrame;
+    window.cancelAnimationFrame = (() => undefined) as typeof window.cancelAnimationFrame;
+
     try {
+      const { container } = render(<AmbientBackdrop palette={['#d97706', '#0369a1', '#312e81']} />);
+      expect(container.querySelector('.ambient-theme-dark')).toBeTruthy();
+      expect(container.querySelector('.ambient-theme-light')).toBeTruthy();
+
       expect(applyThemeToDocument('dark')).toBe('dark');
       expect(document.documentElement.dataset.theme).toBe('dark');
+      rafQueue.length = 0;
 
       const onCommit = vi.fn();
       const onNative = vi.fn();
       const onAfter = vi.fn();
-      runThemeShellTransition('light', onCommit, onNative, onAfter);
+      runThemeSwitch('light', onCommit, onNative, onAfter);
 
-      // Immediate theme flip & status bar sync at t=0ms, zero full-screen veil over photos
+      // Instant data-theme flip without CPU .theme-transitioning class or top-level veil
       expect(document.documentElement.dataset.theme).toBe('light');
-      expect(document.documentElement.classList.contains('theme-transitioning')).toBe(true);
-      expect(document.querySelector('.theme-breathe-veil')).toBeNull();
-      expect(document.querySelector('.theme-ripple-wave')).toBeNull();
-      expect(onCommit).toHaveBeenCalledWith('light');
-      expect(onNative).toHaveBeenCalledWith('light');
-      expect(onAfter).not.toHaveBeenCalled();
-
-      // Rapid second tap before 450ms resets timer cleanly without dangling class
-      vi.advanceTimersByTime(200);
-      runThemeShellTransition('dark', onCommit, onNative, onAfter);
-      expect(document.documentElement.dataset.theme).toBe('dark');
-      expect(document.documentElement.classList.contains('theme-transitioning')).toBe(true);
-      expect(onNative).toHaveBeenLastCalledWith('dark');
-
-      vi.advanceTimersByTime(300);
-      expect(document.documentElement.classList.contains('theme-transitioning')).toBe(true);
-      vi.advanceTimersByTime(160);
       expect(document.documentElement.classList.contains('theme-transitioning')).toBe(false);
+      expect(document.querySelector('.theme-breathe-veil')).toBeNull();
+      expect(onCommit).toHaveBeenCalledWith('light');
+      // Native StatusBar sync is deferred to next animation frame so tap launch frame never stalls
+      expect(onNative).not.toHaveBeenCalled();
+      expect(rafQueue.length).toBeGreaterThan(0);
+      rafQueue.shift()?.(16);
+      expect(onNative).toHaveBeenCalledWith('light');
+
+      // Deferred settings persistence fires after the 280ms GPU opacity fade
+      expect(onAfter).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(310);
       expect(onAfter).toHaveBeenCalledTimes(1);
-      expect(onAfter).toHaveBeenCalledWith('dark');
+      expect(onAfter).toHaveBeenCalledWith('light');
     } finally {
+      window.requestAnimationFrame = origRaf;
+      window.cancelAnimationFrame = origCancelRaf;
       vi.useRealTimers();
     }
   });

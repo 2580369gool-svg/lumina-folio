@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlbumManagerModal } from './components/AlbumManagerModal';
 import { AmbientBackdrop } from './components/AmbientBackdrop';
 import { AppUpdateModal } from './components/AppUpdateModal';
@@ -29,7 +29,7 @@ import {
   type ReleaseUpdateInfo,
 } from './state/app-updater';
 import { installGlobalBackListener } from './state/back-stack';
-import { applyThemeToDocument, runThemeShellTransition } from './state/theme-manager';
+import { applyThemeToDocument, runThemeSwitch } from './state/theme-manager';
 import { useLibraryStore } from './state/use-library-store';
 import type { HeroOriginRect } from './state/viewer-gesture-machine';
 import type { FsAdapter } from './storage/platform-fs';
@@ -182,7 +182,7 @@ export function App({ fsOverride, previewOverride }: AppProps) {
   }, [activeTab, spectrumOpen]);
 
   const handleSwitchTheme = (nextMode: ThemeMode) => {
-    runThemeShellTransition(
+    runThemeSwitch(
       nextMode,
       (eff) => {
         setEffectiveTheme(eff);
@@ -368,14 +368,56 @@ export function App({ fsOverride, previewOverride }: AppProps) {
     });
   };
 
-  const openPhotoInViewer = (photo: PhotoItem, originRect?: HeroOriginRect) => {
+  const visiblePhotosRef = useRef(store.visiblePhotos);
+  visiblePhotosRef.current = store.visiblePhotos;
+  const storeActionsRef = useRef({
+    setFilter: store.setFilter,
+    loadSampleArtworks: store.loadSampleArtworks,
+    clearSamples: store.clearSamples,
+    triggerSmartImport,
+    triggerCameraCapture,
+  });
+  storeActionsRef.current = {
+    setFilter: store.setFilter,
+    loadSampleArtworks: store.loadSampleArtworks,
+    clearSamples: store.clearSamples,
+    triggerSmartImport,
+    triggerCameraCapture,
+  };
+
+  const openPhotoInViewer = useCallback((photo: PhotoItem, originRect?: HeroOriginRect) => {
     setViewerOriginRect(originRect ?? null);
-    const inVisible = store.visiblePhotos.some((p) => p.id === photo.id);
+    const inVisible = visiblePhotosRef.current.some((p) => p.id === photo.id);
     if (!inVisible) {
-      store.setFilter((prev) => ({ sortBy: prev.sortBy }));
+      storeActionsRef.current.setFilter((prev) => ({ sortBy: prev.sortBy }));
     }
     setViewerPhotoId(photo.id);
-  };
+  }, []);
+
+  const handleGalleryTriggerImport = useCallback(() => {
+    void storeActionsRef.current.triggerSmartImport();
+  }, []);
+
+  const handleGalleryTriggerCamera = useCallback(() => {
+    void storeActionsRef.current.triggerCameraCapture();
+  }, []);
+
+  const handleGalleryLoadSamples = useCallback(() => {
+    void storeActionsRef.current.loadSampleArtworks();
+  }, []);
+
+  const handleGalleryClearSamples = useCallback(() => {
+    void storeActionsRef.current.clearSamples();
+  }, []);
+
+  const handleGallerySelectAlbum = useCallback((albumId: string) => {
+    storeActionsRef.current.setFilter((prev) => ({ ...prev, albumId }));
+    setActiveTab('gallery');
+  }, []);
+
+  const handleOpenAlbumManager = useCallback(() => {
+    setAlbumModalOpen(true);
+  }, []);
 
   const activeViewerIndex = useMemo(
     () => (viewerPhotoId ? store.visiblePhotos.findIndex((p) => p.id === viewerPhotoId) : -1),
@@ -489,15 +531,12 @@ export function App({ fsOverride, previewOverride }: AppProps) {
             thumbUrls={store.thumbUrls}
             viewMode={store.viewMode}
             onSelectPhoto={openPhotoInViewer}
-            onTriggerImport={() => void triggerSmartImport()}
-            onTriggerCamera={() => void triggerCameraCapture()}
-            onLoadSamples={() => void store.loadSampleArtworks()}
-            onClearSamples={() => void store.clearSamples()}
-            onSelectAlbum={(albumId) => {
-              store.setFilter({ ...store.filter, albumId });
-              setActiveTab('gallery');
-            }}
-            onOpenAlbumManager={() => setAlbumModalOpen(true)}
+            onTriggerImport={handleGalleryTriggerImport}
+            onTriggerCamera={handleGalleryTriggerCamera}
+            onLoadSamples={handleGalleryLoadSamples}
+            onClearSamples={handleGalleryClearSamples}
+            onSelectAlbum={handleGallerySelectAlbum}
+            onOpenAlbumManager={handleOpenAlbumManager}
           />
         )}
       </main>

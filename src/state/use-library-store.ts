@@ -375,7 +375,10 @@ export function useLibraryStore(
       const updated = await repo.saveSettings(patch);
       if (patch.defaultViewMode) setViewMode(patch.defaultViewMode);
       if (patch.hapticLevel) setGlobalHapticLevel(patch.hapticLevel);
-      setSnapshot(await repo.loadSnapshot(true));
+      setSnapshot((prev) => ({
+        ...prev,
+        settings: updated,
+      }));
       return updated;
     },
     [repo]
