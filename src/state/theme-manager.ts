@@ -7,6 +7,8 @@ export interface ThemeRippleOrigin {
   y: number;
 }
 
+let activeRippleCancel: (() => void) | null = null;
+
 export function resolveEffectiveTheme(mode: ThemeMode): 'dark' | 'light' {
   if (mode === 'light') return 'light';
   if (mode === 'dark') return 'dark';
@@ -18,7 +20,8 @@ export function resolveEffectiveTheme(mode: ThemeMode): 'dark' | 'light' {
 
 export function applyThemeToDocument(
   mode: ThemeMode,
-  onNativeSync?: (effective: 'dark' | 'light') => void
+  onNativeSync?: (effective: 'dark' | 'light') => void,
+  skipNativeSync = false
 ): 'dark' | 'light' {
   const effective = resolveEffectiveTheme(mode);
   if (typeof document !== 'undefined') {
@@ -28,13 +31,15 @@ export function applyThemeToDocument(
       metaTheme.setAttribute('content', effective === 'light' ? '#EEF1F7' : '#06070B');
     }
   }
-  if (typeof window !== 'undefined' && Capacitor.isNativePlatform()) {
-    // Capacitor StatusBar: Style.Light means dark icons on a light background; Style.Dark means light icons on dark background
-    void StatusBar.setStyle({ style: effective === 'light' ? Style.Light : Style.Dark }).catch(
-      () => undefined
-    );
+  if (!skipNativeSync) {
+    if (typeof window !== 'undefined' && Capacitor.isNativePlatform()) {
+      // Capacitor StatusBar: Style.Light means dark icons on a light background; Style.Dark means light icons on dark background
+      void StatusBar.setStyle({ style: effective === 'light' ? Style.Light : Style.Dark }).catch(
+        () => undefined
+      );
+    }
+    onNativeSync?.(effective);
   }
-  onNativeSync?.(effective);
   return effective;
 }
 
@@ -56,29 +61,39 @@ export function extractRippleOriginFromEvent(
 }
 
 /**
- * Animates a circular gradient-like theme reveal radiating from the clicked theme toggle button
- * across the entire viewport using the native View Transitions API (GPU clip-path), with graceful
- * instant fallback on environments without startViewTransition.
+ * Pure GPU 120Hz radial gradient wave theme transition (transform: scale3d + opacity only).
+ * Avoids Chromium Android WebView's expensive startViewTransition full-screen readback and
+ * per-frame clip-path rasterization while delivering a silky gradient sweep from the toggle button.
  */
 export function runThemeRippleTransition(
   nextMode: ThemeMode,
-  commitDomAndState: () => void,
-  origin?: ThemeRippleOrigin
+  commitThemeDom: (effective: 'dark' | 'light') => void,
+  origin?: ThemeRippleOrigin,
+  onAfterTransition?: (effective: 'dark' | 'light') => void
 ): void {
-  if (typeof document === 'undefined' || typeof window === 'undefined') {
-    commitDomAndState();
+  if (activeRippleCancel) {
+    activeRippleCancel();
+    activeRippleCancel = null;
+  }
+
+  const nextEffective = resolveEffectiveTheme(nextMode);
+
+  if (typeof document === 'undefined' || typeof window === 'undefined' || !document.body) {
+    applyThemeToDocument(nextMode);
+    commitThemeDom(nextEffective);
+    onAfterTransition?.(nextEffective);
     return;
   }
 
+  const currentEffective = document.documentElement.dataset.theme;
   const reducedMotion =
     typeof window.matchMedia === 'function' &&
     window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const docWithVT = document as Document & {
-    startViewTransition?: (cb: () => void) => { ready: Promise<void> };
-  };
 
-  if (!origin || reducedMotion || typeof docWithVT.startViewTransition !== 'function') {
-    commitDomAndState();
+  if (!origin || reducedMotion || currentEffective === nextEffective) {
+    applyThemeToDocument(nextMode);
+    commitThemeDom(nextEffective);
+    onAfterTransition?.(nextEffective);
     return;
   }
 
@@ -87,31 +102,68 @@ export function runThemeRippleTransition(
   const cx = Math.max(0, Math.min(vw, origin.x));
   const cy = Math.max(0, Math.min(vh, origin.y));
   const endRadius = Math.hypot(Math.max(cx, vw - cx), Math.max(cy, vh - cy));
+  // 2.3x diameter ensures the opaque inner 72% gradient core covers the farthest screen corner
+  const diameter = Math.ceil(endRadius * 2.35);
 
-  try {
-    const transition = docWithVT.startViewTransition(() => {
+  const wave = document.createElement('div');
+  wave.className = `theme-ripple-wave is-${nextEffective}`;
+  wave.setAttribute('aria-hidden', 'true');
+  wave.style.left = `${cx}px`;
+  wave.style.top = `${cy}px`;
+  wave.style.width = `${diameter}px`;
+  wave.style.height = `${diameter}px`;
+  document.body.appendChild(wave);
+
+  let cleaned = false;
+  let rafId = 0;
+  let swapTimer: ReturnType<typeof setTimeout> | null = null;
+  let fadeTimer: ReturnType<typeof setTimeout> | null = null;
+  let doneTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const cleanup = (forceCommit: boolean) => {
+    if (cleaned) return;
+    cleaned = true;
+    if (rafId && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rafId);
+    if (swapTimer) clearTimeout(swapTimer);
+    if (fadeTimer) clearTimeout(fadeTimer);
+    if (doneTimer) clearTimeout(doneTimer);
+    wave.remove();
+    if (activeRippleCancel === cancelFn) {
+      activeRippleCancel = null;
+    }
+    if (forceCommit) {
       applyThemeToDocument(nextMode);
-      commitDomAndState();
-    });
+      commitThemeDom(nextEffective);
+      onAfterTransition?.(nextEffective);
+    }
+  };
 
-    void transition.ready
-      .then(() => {
-        document.documentElement.animate(
-          {
-            clipPath: [
-              `circle(0px at ${cx}px ${cy}px)`,
-              `circle(${endRadius.toFixed(1)}px at ${cx}px ${cy}px)`,
-            ],
-          },
-          {
-            duration: 460,
-            easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
-            pseudoElement: '::view-transition-new(root)',
-          }
-        );
-      })
-      .catch(() => undefined);
-  } catch {
-    commitDomAndState();
-  }
+  const cancelFn = () => cleanup(false);
+  activeRippleCancel = cancelFn;
+
+  // Force style flush for initial scale(0.01), then promote purely on GPU compositor thread
+  void wave.offsetWidth;
+  rafId = requestAnimationFrame(() => {
+    wave.classList.add('is-expanding');
+  });
+
+  // Switch theme instantaneously while the opaque center of the wave covers the viewport
+  swapTimer = setTimeout(() => {
+    if (cleaned) return;
+    applyThemeToDocument(nextMode, undefined, true);
+    commitThemeDom(nextEffective);
+  }, 210);
+
+  // Fade the wave smoothly via GPU opacity to reveal the freshly themed UI
+  fadeTimer = setTimeout(() => {
+    if (cleaned) return;
+    wave.classList.add('is-fading');
+  }, 255);
+
+  // Remove overlay and run deferred disk persistence + native status bar sync after animation settles
+  doneTimer = setTimeout(() => {
+    cleanup(false);
+    applyThemeToDocument(nextMode);
+    onAfterTransition?.(nextEffective);
+  }, 445);
 }

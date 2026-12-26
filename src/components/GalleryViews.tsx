@@ -8,7 +8,7 @@ import {
   Star,
   Trash2,
 } from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
+import { memo, useMemo, useRef, useState } from 'react';
 import { triggerLightHaptic } from '../media/haptics';
 import { isInColorOsEdgeGuard, type HeroOriginRect } from '../state/viewer-gesture-machine';
 import { sanitizeImportedTitle } from '../storage/library-repo';
@@ -65,7 +65,7 @@ function extractRect(el: HTMLElement | null): HeroOriginRect | undefined {
   return { left: r.left, top: r.top, width: r.width, height: r.height };
 }
 
-export function GalleryViews({
+export const GalleryViews = memo(function GalleryViews({
   activeTab,
   allPhotosCount,
   hasSamples,
@@ -83,11 +83,25 @@ export function GalleryViews({
   onOpenAlbumManager,
 }: GalleryViewsProps) {
   const [deckIndex, setDeckIndex] = useState(0);
-  const [deckDragX, setDeckDragX] = useState(0);
+  const deckDragXRef = useRef(0);
+  const deckCardElsRef = useRef<Map<number, HTMLDivElement>>(new Map());
   const deckSwipeRef = useRef<{ id: number; startX: number; startY: number; moved: boolean } | null>(
     null
   );
   const deckDidDragRef = useRef(false);
+
+  const applyDeckDragDom = (dragX: number, dragging: boolean) => {
+    deckDragXRef.current = dragX;
+    for (const [offset, el] of deckCardElsRef.current.entries()) {
+      const tx = offset * 38 + (offset === 0 ? dragX : dragX * 0.35);
+      const tz = -Math.abs(offset) * 95;
+      const ry = offset * -14;
+      el.style.transition = dragging
+        ? 'opacity 0.25s ease, filter 0.32s ease'
+        : 'transform 0.44s var(--spring-smooth), opacity 0.35s ease, filter 0.35s ease';
+      el.style.transform = `translate(-50%, -50%) translate3d(${tx}px, 0, ${tz}px) rotateY(${ry}deg)`;
+    }
+  };
 
   const [leftCol, rightCol] = useMemo(() => distributeMasonryColumns(photos), [photos]);
 
@@ -306,13 +320,13 @@ export function GalleryViews({
               if (Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(dy)) {
                 st.moved = true;
                 deckDidDragRef.current = true;
-                setDeckDragX(dx * 0.36);
+                applyDeckDragDom(dx * 0.36, true);
               }
             }}
             onPointerUp={(e) => {
               const st = deckSwipeRef.current;
               deckSwipeRef.current = null;
-              setDeckDragX(0);
+              applyDeckDragDom(0, false);
               if (!st || st.id !== e.pointerId) return;
               const dx = e.clientX - st.startX;
               const dy = e.clientY - st.startY;
@@ -327,7 +341,7 @@ export function GalleryViews({
             }}
             onPointerCancel={() => {
               deckSwipeRef.current = null;
-              setDeckDragX(0);
+              applyDeckDragDom(0, false);
             }}
           >
             {photos.map((photo, idx) => {
@@ -336,7 +350,7 @@ export function GalleryViews({
               const url = thumbUrls[photo.id];
               const isPortrait = (photo.height || 1) > (photo.width || 1);
               const aspect = `${photo.width || 4} / ${photo.height || 3}`;
-              const tx = offset * 38 + (offset === 0 ? deckDragX : deckDragX * 0.35);
+              const tx = offset * 38;
               const tz = -Math.abs(offset) * 95;
               const ry = offset * -14;
               const absOff = Math.abs(offset);
@@ -349,6 +363,10 @@ export function GalleryViews({
               return (
                 <div
                   key={photo.id}
+                  ref={(node) => {
+                    if (node) deckCardElsRef.current.set(offset, node);
+                    else deckCardElsRef.current.delete(offset);
+                  }}
                   data-photo-card-id={photo.id}
                   className="deck-card"
                   style={{
@@ -362,10 +380,7 @@ export function GalleryViews({
                       offset === 0
                         ? '0 26px 56px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(253, 230, 138, 0.35)'
                         : '0 14px 30px rgba(0, 0, 0, 0.45)',
-                    transition:
-                      deckDragX !== 0
-                        ? 'opacity 0.25s ease, filter 0.32s ease'
-                        : 'transform 0.44s var(--spring-smooth), opacity 0.35s ease, filter 0.35s ease',
+                    transition: 'transform 0.44s var(--spring-smooth), opacity 0.35s ease, filter 0.35s ease',
                     transform: `translate(-50%, -50%) translate3d(${tx}px, 0, ${tz}px) rotateY(${ry}deg)`,
                   }}
                   onClick={(e) => {
@@ -443,4 +458,4 @@ export function GalleryViews({
       )}
     </section>
   );
-}
+});

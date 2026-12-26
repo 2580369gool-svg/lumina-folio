@@ -262,6 +262,9 @@
   padding: 5px 5px 18px;
   touch-action: pan-y;
   user-select: none;
+  contain: layout style paint;
+  content-visibility: auto;
+  contain-intrinsic-size: 108px 108px;
 }
 .contact-cell img {
   width: 100%;
@@ -1210,6 +1213,9 @@ video::-webkit-media-controls-overlay-play-button {
   background: rgba(255, 255, 255, 0.04);
   border: 0.5px solid rgba(255, 255, 255, 0.14);
   touch-action: pan-y;
+  contain: layout style paint;
+  content-visibility: auto;
+  contain-intrinsic-size: 108px 144px;
   transition: transform 0.18s var(--spring-tactile);
 }
 :root[data-theme='light'] .spectrum-cell {

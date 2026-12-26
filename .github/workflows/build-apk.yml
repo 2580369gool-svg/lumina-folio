@@ -72,7 +72,7 @@ jobs:
             echo "::error::No APK found in release output!"
             exit 1
           fi
-          OUT_APK="流光影集_OPPO_FindX9Pro_v2.0.2.apk"
+          OUT_APK="流光影集_OPPO_FindX9Pro_v2.0.3.apk"
           cp "$RAW_APK" "$OUT_APK"
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name "apksigner" | sort -V | tail -n 1)
           "$APKSIGNER" verify --verbose "$OUT_APK"
@@ -86,20 +86,20 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: lumina-folio-release-apk
-          path: 流光影集_OPPO_FindX9Pro_v2.0.2.apk
+          path: 流光影集_OPPO_FindX9Pro_v2.0.3.apk
           if-no-files-found: error
 
       - name: Publish latest APK to GitHub Release
         if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.0.2
-          name: "流光影集 Lumina Folio v2.0.2 (OPPO Find X9 Pro 轻量化精修版)"
+          tag_name: v2.0.3
+          name: "流光影集 Lumina Folio v2.0.3 (国内多源更新与 120Hz 流畅升级)"
           body: |
-            ### 流光影集 v2.0.2 更新说明
-            - **相册直选支持无限分页与点击查看大图**：突破单页限制，可流畅浏览全部手机相册照片，点击缩略图即可全屏预看高清大图并随手勾选入馆。
-            - **深浅模式圆形渐变扩散切换**：点击深浅外观按钮时，新主题从按键中心向全屏平滑渐变展开。
-            - **设置与展厅极致精简**：设置页面整合为轻量紧凑卡片；移除足迹地图与图片缩放手势，轻点大图零延迟切换显隐；彻底清理截图与下载图底部自动冒出的文件名。
-            - **120Hz 丝滑交互与视觉打磨**：单轨零跳动 FLIP 开闭动画、统一 14px 圆角防回缩、光影色谱平滑过渡、吸顶栏防跳出、实况按键内嵌底部参数栏与放映厅居中自适应。
-          files: 流光影集_OPPO_FindX9Pro_v2.0.2.apk
+            ### 流光影集 v2.0.3 更新说明
+            - **国内网络自动更新加速与多源降级**：抽离集中式更新源配置，支持多个加速节点顺序降级与 GitHub 官方兜底；优化原生 8 秒连接 / 40 秒读取超时与 301-308 跨域重定向，下载后校验 APK 大小与 ZIP/APK 魔数，全部节点失败时提供重试、浏览器下载与复制链接兜底。
+            - **深浅模式真 120Hz 丝滑渐变切换**：改用纯 GPU 合成层柔边圆波扩散并延后磁盘写入，彻底解决 Android WebView 切换深浅外观掉帧卡顿。
+            - **光影色谱多色系复用与自动置顶**：支持单张多色照片同时归入多个显著色系（如兼具红与绿的作品同时出现在「红暖」与「绿翠」）；从展厅切换到光影色谱或切换色系时自动回到顶部首行。
+            - **全局 120Hz 流畅度提升**：瀑布流、色谱墙与底片墙启用视口外渲染隔离（`content-visibility`），3D 堆叠画册滑动零 React 重渲染，大馆藏滑动更跟手。
+          files: 流光影集_OPPO_FindX9Pro_v2.0.3.apk
           make_latest: true

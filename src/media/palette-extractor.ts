@@ -9,6 +9,8 @@ export interface PhotoPaletteEntry {
   s: number; // 0..100
   l: number; // 0..100
   family: Exclude<ColorFamily, 'all'>;
+  /** Multiple prominent color families present in this photo (allows reuse across color tabs) */
+  families?: Array<Exclude<ColorFamily, 'all'>>;
 }
 
 export const COLOR_FAMILY_OPTIONS: Array<{ key: ColorFamily; label: string; dot: string }> = [
@@ -130,14 +132,51 @@ export function buildFallbackPaletteEntry(photo: PhotoItem): PhotoPaletteEntry {
   const mid1 = rgbToHex((rgb0.r + rgb1.r) / 2, (rgb0.g + rgb1.g) / 2, (rgb0.b + rgb1.b) / 2);
   const mid2 = rgbToHex((rgb1.r + rgb2.r) / 2, (rgb1.g + rgb2.g) / 2, (rgb1.b + rgb2.b) / 2);
 
+  const swatches = padFiveSwatches([base[0], mid1, base[1], mid2, base[2]]);
+  const primaryFamily = classifyColorFamily(hsl0.h, hsl0.s, hsl0.l);
+  const families = deriveFamiliesFromSwatches(swatches, primaryFamily);
+
   return {
     photoId: photo.id,
-    swatches: padFiveSwatches([base[0], mid1, base[1], mid2, base[2]]),
+    swatches,
     h: hsl0.h,
     s: hsl0.s,
     l: hsl0.l,
-    family: classifyColorFamily(hsl0.h, hsl0.s, hsl0.l),
+    family: primaryFamily,
+    families,
   };
+}
+
+function deriveFamiliesFromSwatches(
+  swatches: readonly string[],
+  primaryFamily: Exclude<ColorFamily, 'all'>
+): Array<Exclude<ColorFamily, 'all'>> {
+  const result = new Set<Exclude<ColorFamily, 'all'>>([primaryFamily]);
+  if (primaryFamily === 'mono') {
+    return Array.from(result);
+  }
+  for (const hex of swatches.slice(0, 4)) {
+    const { r, g, b } = hexToRgb(hex);
+    const { h, s, l } = rgbToHsl(r, g, b);
+    if (s >= 22 && l >= 14 && l <= 88) {
+      const fam = classifyColorFamily(h, s, l);
+      if (fam !== 'mono') {
+        result.add(fam);
+      }
+    }
+  }
+  return Array.from(result);
+}
+
+/**
+ * Returns all prominent color families for a photo (backwards-compatible with older cached entries
+ * that only stored a single `family` plus `swatches`).
+ */
+export function getPhotoColorFamilies(entry: PhotoPaletteEntry): Array<Exclude<ColorFamily, 'all'>> {
+  if (Array.isArray(entry.families) && entry.families.length > 0) {
+    return entry.families;
+  }
+  return deriveFamiliesFromSwatches(entry.swatches, entry.family);
 }
 
 /**
@@ -212,6 +251,7 @@ export function extractPaletteFromRgba(
       s: 0,
       l: 45,
       family: 'mono',
+      families: ['mono'],
     };
   }
 
@@ -237,6 +277,20 @@ export function extractPaletteFromRgba(
   const leadH = lead.hsl.h;
   const leadS = avgSat < 14 ? Math.round(avgSat) : lead.hsl.s;
   const leadL = avgSat < 14 ? Math.round(avgLight) : lead.hsl.l;
+  const primaryFamily = classifyColorFamily(leadH, leadS, leadL);
+
+  const familySet = new Set<Exclude<ColorFamily, 'all'>>([primaryFamily]);
+  if (avgSat >= 14) {
+    for (const c of topColors) {
+      if (c.isMonoBucket) continue;
+      if (c.count >= sampled * 0.08 && c.hsl.s >= 22 && c.hsl.l >= 14 && c.hsl.l <= 88) {
+        const fam = classifyColorFamily(c.hsl.h, c.hsl.s, c.hsl.l);
+        if (fam !== 'mono') {
+          familySet.add(fam);
+        }
+      }
+    }
+  }
 
   return {
     photoId,
@@ -244,7 +298,8 @@ export function extractPaletteFromRgba(
     h: leadH,
     s: leadS,
     l: leadL,
-    family: classifyColorFamily(leadH, leadS, leadL),
+    family: primaryFamily,
+    families: Array.from(familySet),
   };
 }
 
@@ -351,12 +406,18 @@ export function sortPhotosBySpectrum(
       ? photos
       : photos.filter((p) => {
           const entry = palettes[p.id] ?? buildFallbackPaletteEntry(p);
-          return entry.family === family;
+          return getPhotoColorFamilies(entry).includes(family);
         });
 
   return [...filtered].sort((a, b) => {
     const pa = palettes[a.id] ?? buildFallbackPaletteEntry(a);
     const pb = palettes[b.id] ?? buildFallbackPaletteEntry(b);
+    if (family !== 'all') {
+      // Primary matches rank slightly ahead of secondary multi-color matches
+      const aPrimary = pa.family === family ? 0 : 1;
+      const bPrimary = pb.family === family ? 0 : 1;
+      if (aPrimary !== bPrimary) return aPrimary - bPrimary;
+    }
     const aMono = pa.family === 'mono' ? 1 : 0;
     const bMono = pb.family === 'mono' ? 1 : 0;
     if (aMono !== bMono) return aMono - bMono;

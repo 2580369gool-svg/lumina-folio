@@ -1,9 +1,10 @@
 import { Palette } from 'lucide-react';
-import { useMemo } from 'react';
+import { memo, useMemo } from 'react';
 import { triggerLightHaptic } from '../media/haptics';
 import {
   buildFallbackPaletteEntry,
   COLOR_FAMILY_OPTIONS,
+  getPhotoColorFamilies,
   sortPhotosBySpectrum,
   type ColorFamily,
   type PhotoPaletteEntry,
@@ -28,7 +29,7 @@ function extractRect(el: HTMLElement | null): HeroOriginRect | undefined {
   return { left: r.left, top: r.top, width: r.width, height: r.height };
 }
 
-export function SpectrumWallView({
+export const SpectrumWallView = memo(function SpectrumWallView({
   photos,
   thumbUrls,
   palettes,
@@ -48,7 +49,9 @@ export function SpectrumWallView({
     };
     for (const p of photos) {
       const entry = palettes[p.id] ?? buildFallbackPaletteEntry(p);
-      counts[entry.family] += 1;
+      for (const fam of getPhotoColorFamilies(entry)) {
+        counts[fam] += 1;
+      }
     }
     return counts;
   }, [photos, palettes]);
@@ -84,6 +87,9 @@ export function SpectrumWallView({
               onClick={() => {
                 void triggerLightHaptic();
                 onSelectFamily(opt.key);
+                if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
+                  window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+                }
               }}
             >
               <span className="spectrum-chip-dot" style={{ background: opt.dot }} />
@@ -119,7 +125,7 @@ export function SpectrumWallView({
                 {url && (
                   <img
                     src={url}
-                    alt={sanitizeImportedTitle(photo.backNote.title) || photo.collectionNumber}
+                    alt={sanitizeImportedTitle(photo.backNote.title, photo.fileName) || photo.collectionNumber}
                     loading={idx < 18 ? 'eager' : 'lazy'}
                     decoding="async"
                     draggable={false}
@@ -132,4 +138,4 @@ export function SpectrumWallView({
       )}
     </section>
   );
-}
+});

@@ -1,8 +1,8 @@
 # 流光影集 (Lumina Folio) 当前进度与待修清单
 
-- **当前版本**：`v2.0.2`（`versionCode 7`）
+- **当前版本**：`v2.0.3`（`versionCode 8`）
 - **仓库地址**：https://github.com/2580369gool-svg/lumina-folio （公开仓库）
-- **基线提交**：`73bb05e` → `v2.0.2` 正式发版
+- **基线提交**：`c1d5206` → `v2.0.3` 正式发版
 
 ---
 
@@ -62,3 +62,10 @@
 - [x] 删除图片放大缩小手势（轻点即刻显隐 UI）与足迹地图模块（移除 `leaflet` 减小包体，老馆藏 WGS-84 字段兼容保留）
 - [x] 彻底清理轻量入馆截图与下载图底部自动文件名；设置页面精简整合；深浅主题切换改为从按键处圆形渐变扩散；更新弹窗结构化呈现「本次更新说明」
 - [x] 版本号递增至 `v2.0.2`（`versionCode 7`）
+
+## 8. v2.0.3 国内更新加速、120Hz 丝滑主题切换与光影色谱升级（已完成）
+- [x] 抽离 `update-sources.ts` 多源顺序降级配置，优化原生下载 8s/40s 超时、301-308 重定向、>1MB + `50 4B 03 04` APK 魔数完整性校验，以及全部源超时后的 3 项液态玻璃兜底操作
+- [x] 深浅主题切换改为纯 GPU 合成层柔边圆波（`transform: scale3d` + `opacity`）并延后落盘，彻底消除 Android WebView 切换卡顿
+- [x] 展厅/光影色谱及色系切换自动滚动至顶部首行；光影色谱支持多色系归属复用（同一作品同时含红与绿可同时出现在红暖与绿翠）
+- [x] 全局流畅度优化：长列表卡片启用 `content-visibility: auto` + `contain: layout style paint`，`GalleryViews`/`SpectrumWallView`/`AmbientBackdrop` 记忆化隔离，3D 堆叠拖动改纯 Direct-DOM ref
+- [x] 版本号递增至 `v2.0.3`（`versionCode 8`）

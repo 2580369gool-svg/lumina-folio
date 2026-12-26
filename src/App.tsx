@@ -180,19 +180,22 @@ export function App({ fsOverride, previewOverride }: AppProps) {
 
   useEffect(() => {
     setChromeHidden(false);
+    if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
+      window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+    }
   }, [activeTab, spectrumOpen]);
 
   const handleSwitchTheme = (nextMode: ThemeMode, origin?: ThemeRippleOrigin) => {
     runThemeRippleTransition(
       nextMode,
-      () => {
-        const eff = applyThemeToDocument(nextMode, (resolved) => {
-          void luminaMediaBridge.setSystemBarsAppearance(resolved);
-        });
+      (eff) => {
         setEffectiveTheme(eff);
-        void store.updateSettings({ themeMode: nextMode });
       },
-      origin
+      origin,
+      (eff) => {
+        void luminaMediaBridge.setSystemBarsAppearance(eff);
+        void store.updateSettings({ themeMode: nextMode });
+      }
     );
   };
 

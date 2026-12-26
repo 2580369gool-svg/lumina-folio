@@ -9,6 +9,7 @@ import { SpectrumWallView } from '../src/components/SpectrumWallView';
 import {
   classifyColorFamily,
   extractPaletteFromRgba,
+  getPhotoColorFamilies,
   loadPaletteCache,
   removePaletteCacheEntry,
   savePaletteCache,
@@ -217,5 +218,46 @@ describe('Batch 3: Palette Extractor & SpectrumWallView', () => {
     expect(container.querySelector('.spectrum-swatch-strip')).toBeNull();
     fireEvent.click(screen.getByRole('tab', { name: /黑白灰/ }));
     expect(onSelectFamily).toHaveBeenCalledWith('mono');
+  });
+
+  it('reuses multi-color photos across multiple prominent color families (e.g. both red and green)', () => {
+    // Half vivid red pixels, half vivid green pixels
+    const buf = new Uint8ClampedArray(20 * 4);
+    for (let i = 0; i < 10; i++) {
+      buf[i * 4] = 225;
+      buf[i * 4 + 1] = 35;
+      buf[i * 4 + 2] = 35;
+      buf[i * 4 + 3] = 255;
+    }
+    for (let i = 10; i < 20; i++) {
+      buf[i * 4] = 34;
+      buf[i * 4 + 1] = 197;
+      buf[i * 4 + 2] = 94;
+      buf[i * 4 + 3] = 255;
+    }
+
+    const entry = extractPaletteFromRgba('p-red-green', buf);
+    const fams = getPhotoColorFamilies(entry);
+    expect(fams).toContain('red');
+    expect(fams).toContain('green');
+
+    const pRG = makePhoto('p-red-green', ['#e12323', '#22c55e', '#14532d']);
+    const pBlue = makePhoto('p-blue-only', ['#2563eb', '#38bdf8', '#1e3a8a']);
+    const palettes: Record<string, PhotoPaletteEntry> = {
+      'p-red-green': entry,
+      'p-blue-only': {
+        photoId: 'p-blue-only',
+        swatches: ['#2563eb', '#38bdf8', '#1e3a8a', '#60a5fa', '#93c5fd'],
+        h: 220,
+        s: 80,
+        l: 50,
+        family: 'blue',
+        families: ['blue'],
+      },
+    };
+
+    expect(sortPhotosBySpectrum([pRG, pBlue], palettes, 'red').map((p) => p.id)).toEqual(['p-red-green']);
+    expect(sortPhotosBySpectrum([pRG, pBlue], palettes, 'green').map((p) => p.id)).toEqual(['p-red-green']);
+    expect(sortPhotosBySpectrum([pRG, pBlue], palettes, 'all')).toHaveLength(2);
   });
 });

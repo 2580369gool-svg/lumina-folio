@@ -7,7 +7,7 @@ import {
   resetScrollLockForTests,
   useScrollLock,
 } from '../src/state/scroll-lock';
-import { applyThemeToDocument } from '../src/state/theme-manager';
+import { applyThemeToDocument, runThemeRippleTransition } from '../src/state/theme-manager';
 
 afterEach(() => {
   cleanup();
@@ -72,10 +72,27 @@ describe('v2 System UX: Reference-Counted Scroll Lock, Haptics Toggle, Selection
     uninstall();
   });
 
-  it('applies dark and light Liquid Glass data-theme attribute cleanly on documentElement', () => {
-    expect(applyThemeToDocument('light')).toBe('light');
-    expect(document.documentElement.dataset.theme).toBe('light');
-    expect(applyThemeToDocument('dark')).toBe('dark');
-    expect(document.documentElement.dataset.theme).toBe('dark');
+  it('applies dark and light Liquid Glass data-theme attribute cleanly and cleans up GPU ripple wave safely', () => {
+    vi.useFakeTimers();
+    try {
+      expect(applyThemeToDocument('dark')).toBe('dark');
+      expect(document.documentElement.dataset.theme).toBe('dark');
+
+      const onCommit = vi.fn();
+      const onAfter = vi.fn();
+      runThemeRippleTransition('light', onCommit, { x: 280, y: 64 }, onAfter);
+
+      expect(document.querySelector('.theme-ripple-wave.is-light')).toBeTruthy();
+      vi.advanceTimersByTime(220);
+      expect(document.documentElement.dataset.theme).toBe('light');
+      expect(onCommit).toHaveBeenCalledWith('light');
+      expect(onAfter).not.toHaveBeenCalled();
+
+      vi.advanceTimersByTime(250);
+      expect(document.querySelector('.theme-ripple-wave')).toBeNull();
+      expect(onAfter).toHaveBeenCalledWith('light');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

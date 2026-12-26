@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 
 interface AmbientBackdropProps {
   palette: [string, string, string];
@@ -31,7 +31,7 @@ function buildAmbientGradient(palette: [string, string, string], intensity: numb
  * Zero extra blur filters or SVG turbulence so Chromium stays well within GPU tile memory limits
  * while delivering smooth fade transitions whenever switching photos.
  */
-export function AmbientBackdrop({ palette, intensity = 1, local = false }: AmbientBackdropProps) {
+export const AmbientBackdrop = memo(function AmbientBackdrop({ palette, intensity = 1, local = false }: AmbientBackdropProps) {
   const key = `${palette[0]}-${palette[1]}-${palette[2]}-${intensity}`;
   const [layers, setLayers] = useState<{
     base: string;
@@ -101,4 +101,4 @@ export function AmbientBackdrop({ palette, intensity = 1, local = false }: Ambie
       )}
     </div>
   );
-}
+});

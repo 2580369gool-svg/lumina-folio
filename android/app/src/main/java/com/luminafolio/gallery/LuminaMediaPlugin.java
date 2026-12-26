@@ -1183,7 +1183,7 @@ public class LuminaMediaPlugin extends Plugin {
             Context ctx = getContext();
             PackageInfo info = ctx.getPackageManager().getPackageInfo(ctx.getPackageName(), 0);
             JSObject res = new JSObject();
-            res.put("versionName", info.versionName != null ? info.versionName : "2.0.2");
+            res.put("versionName", info.versionName != null ? info.versionName : "2.0.3");
             long versionCode =
                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
                     ? info.getLongVersionCode()
@@ -1192,8 +1192,8 @@ public class LuminaMediaPlugin extends Plugin {
             call.resolve(res);
         } catch (Exception ex) {
             JSObject fallback = new JSObject();
-            fallback.put("versionName", "2.0.2");
-            fallback.put("versionCode", 7);
+            fallback.put("versionName", "2.0.3");
+            fallback.put("versionCode", 8);
             call.resolve(fallback);
         }
     }

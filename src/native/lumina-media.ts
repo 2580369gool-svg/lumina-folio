@@ -249,12 +249,12 @@ export const luminaMediaBridge = {
 
   async getAppVersion(): Promise<AppVersionInfo> {
     if (!this.isNativeAvailable()) {
-      return { versionName: '2.0.2', versionCode: 7 };
+      return { versionName: '2.0.3', versionCode: 8 };
     }
     try {
       return await NativePlugin.getAppVersion();
     } catch {
-      return { versionName: '2.0.2', versionCode: 7 };
+      return { versionName: '2.0.3', versionCode: 8 };
     }
   },
 

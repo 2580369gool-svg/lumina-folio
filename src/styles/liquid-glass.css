@@ -352,6 +352,9 @@ select {
   touch-action: pan-y;
   user-select: none;
   -webkit-user-select: none;
+  contain: layout style paint;
+  content-visibility: auto;
+  contain-intrinsic-size: 165px 220px;
   transition: transform 0.22s var(--spring-tactile);
 }
 .masonry-card:active {
@@ -412,15 +415,40 @@ select {
   padding: calc(var(--safe-top) + 10px) 14px calc(var(--safe-bottom) + 12px);
 }
 
-/* ==================== Radial Theme Switch View Transition (GPU clip-path) ==================== */
-::view-transition-old(root),
-::view-transition-new(root) {
-  animation: none;
-  mix-blend-mode: normal;
+/* ==================== Pure GPU 120Hz Radial Gradient Theme Switch Wave ==================== */
+.theme-ripple-wave {
+  position: fixed;
+  z-index: 95;
+  pointer-events: none;
+  border-radius: 50%;
+  opacity: 1;
+  transform: translate3d(-50%, -50%, 0) scale3d(0.01, 0.01, 1);
+  will-change: transform, opacity;
+  transition:
+    transform 0.26s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.19s ease-out;
 }
-::view-transition-old(root) {
-  z-index: 1;
+.theme-ripple-wave.is-dark {
+  background: radial-gradient(
+    circle,
+    #06070b 0%,
+    #0a0d16 74%,
+    rgba(6, 7, 11, 0.72) 88%,
+    rgba(6, 7, 11, 0) 100%
+  );
 }
-::view-transition-new(root) {
-  z-index: 9999;
+.theme-ripple-wave.is-light {
+  background: radial-gradient(
+    circle,
+    #eef1f7 0%,
+    #f6f8fc 74%,
+    rgba(238, 241, 247, 0.78) 88%,
+    rgba(238, 241, 247, 0) 100%
+  );
+}
+.theme-ripple-wave.is-expanding {
+  transform: translate3d(-50%, -50%, 0) scale3d(1, 1, 1);
+}
+.theme-ripple-wave.is-fading {
+  opacity: 0;
 }
