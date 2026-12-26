@@ -6,7 +6,6 @@
   pointer-events: none;
   background-color: var(--bg-obsidian);
   overflow: hidden;
-  transition: background-color 0.42s ease;
 }
 .ambient-root.is-local {
   position: absolute;
@@ -1303,43 +1302,6 @@ video::-webkit-media-controls-overlay-play-button {
   transform: scale(0.95);
 }
 
-/* ==================== Page Deck Crossfade Ghost Card (Zero Backdrop Bloat) ==================== */
-.page-deck-ghost {
-  position: fixed;
-  top: calc(var(--safe-top) + 12px);
-  bottom: calc(var(--safe-bottom) + 84px);
-  left: max(14px, calc(50% - 346px));
-  right: max(14px, calc(50% - 346px));
-  border-radius: 22px;
-  pointer-events: none;
-  z-index: 1;
-  background: linear-gradient(
-    145deg,
-    rgba(255, 255, 255, 0.08) 0%,
-    rgba(16, 20, 32, 0.45) 55%,
-    rgba(255, 255, 255, 0.04) 100%
-  );
-  border: 0.5px solid rgba(255, 255, 255, 0.16);
-  box-shadow: 0 22px 46px rgba(0, 0, 0, 0.38);
-  will-change: transform, opacity;
-}
-:root[data-theme='light'] .page-deck-ghost {
-  background: linear-gradient(
-    145deg,
-    rgba(255, 255, 255, 0.72) 0%,
-    rgba(232, 237, 246, 0.52) 55%,
-    rgba(255, 255, 255, 0.6) 100%
-  );
-  border-color: rgba(15, 23, 42, 0.12);
-  box-shadow: 0 18px 38px rgba(15, 23, 42, 0.12);
-}
-.page-deck-ghost.is-exit-left {
-  animation: pageCardGhostOutLeft 0.3s var(--spring-smooth) forwards;
-}
-.page-deck-ghost.is-exit-right {
-  animation: pageCardGhostOutRight 0.3s var(--spring-smooth) forwards;
-}
-
 /* ==================== Blind Box & Darkroom ==================== */
 .blindbox-root {
   position: fixed;
@@ -1351,6 +1313,7 @@ video::-webkit-media-controls-overlay-play-button {
   justify-content: space-between;
   padding: calc(var(--safe-top) + 14px) 16px calc(var(--safe-bottom) + 18px);
   background: var(--bg-obsidian);
+  animation: fadeIn 0.25s ease both;
 }
 .blindbox-spotlight {
   position: absolute;

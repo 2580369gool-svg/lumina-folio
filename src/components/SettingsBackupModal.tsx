@@ -23,7 +23,6 @@ interface SettingsBackupModalProps {
   storageStats: LibraryStorageStats;
   currentVersion?: string;
   checkingUpdate?: boolean;
-  transitionDir?: 'forward' | 'backward';
   onCheckUpdate?: () => void;
   onClose: () => void;
   onUpdateSettings: (patch: Partial<AppSettings>) => Promise<AppSettings>;
@@ -43,7 +42,6 @@ export function SettingsBackupModal({
   storageStats,
   currentVersion = '2.0.3',
   checkingUpdate = false,
-  transitionDir = 'forward',
   onCheckUpdate,
   onClose,
   onUpdateSettings,
@@ -113,13 +111,8 @@ export function SettingsBackupModal({
   const permOk = perms.photos === 'all' && perms.camera;
 
   return (
-    <div className="modal-overlay anim-modal-overlay-fade" onClick={onClose}>
-      <div
-        className={`modal-card lg-sheet ${
-          transitionDir === 'backward' ? 'anim-page-enter-prev' : 'anim-page-enter-next'
-        }`}
-        onClick={(e) => e.stopPropagation()}
-      >
+    <div className="modal-overlay" onClick={onClose}>
+      <div className="modal-card lg-sheet anim-modal" onClick={(e) => e.stopPropagation()}>
         <div className="sheet-title" style={{ flexShrink: 0 }}>
           <span>设置</span>
           <button type="button" aria-label="关闭" className="lg-pill icon-btn" onClick={onClose}>

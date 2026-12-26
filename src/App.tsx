@@ -69,15 +69,6 @@ export function App({ fsOverride, previewOverride }: AppProps) {
   const [effectiveTheme, setEffectiveTheme] = useState<'dark' | 'light'>('dark');
   const [chromeHidden, setChromeHidden] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
-  const lastSectionRef = useRef<0 | 1 | 2 | 3>(0);
-  const pageAnimTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [pageDeckAnim, setPageDeckAnim] = useState<{
-    dir: 'forward' | 'backward';
-    seq: number;
-    active: boolean;
-  }>({ dir: 'forward', seq: 0, active: false });
-  const [blindBoxDir, setBlindBoxDir] = useState<'forward' | 'backward'>('forward');
-  const [settingsDir, setSettingsDir] = useState<'forward' | 'backward'>('forward');
   const [appVersion, setAppVersion] = useState<string>(APP_FALLBACK_VERSION);
   const [pendingUpdate, setPendingUpdate] = useState<ReleaseUpdateInfo | null>(null);
   const [updateModalOpen, setUpdateModalOpen] = useState(false);
@@ -190,22 +181,10 @@ export function App({ fsOverride, previewOverride }: AppProps) {
     }
   }, [activeTab, spectrumOpen]);
 
-  const triggerPageDeckTransition = (dir: 'forward' | 'backward') => {
-    if (pageAnimTimerRef.current) {
-      clearTimeout(pageAnimTimerRef.current);
-    }
-    setPageDeckAnim((prev) => ({ dir, seq: prev.seq + 1, active: true }));
-    pageAnimTimerRef.current = setTimeout(() => {
-      setPageDeckAnim((prev) => ({ ...prev, active: false }));
-      pageAnimTimerRef.current = null;
-    }, 350);
-  };
-
   const themePersistTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     return () => {
-      if (pageAnimTimerRef.current) clearTimeout(pageAnimTimerRef.current);
       if (themePersistTimerRef.current) clearTimeout(themePersistTimerRef.current);
     };
   }, []);
@@ -469,26 +448,7 @@ export function App({ fsOverride, previewOverride }: AppProps) {
         </div>
       )}
 
-      {/* Exiting Page Card Ghost for Deck Crossfade */}
-      {pageDeckAnim.active && (
-        <div
-          key={`ghost-${pageDeckAnim.seq}`}
-          aria-hidden="true"
-          className={`page-deck-ghost ${
-            pageDeckAnim.dir === 'forward' ? 'is-exit-left' : 'is-exit-right'
-          }`}
-        />
-      )}
-
-      <main
-        className={`app-shell${
-          pageDeckAnim.active
-            ? pageDeckAnim.dir === 'forward'
-              ? ' anim-page-enter-next'
-              : ' anim-page-enter-prev'
-            : ''
-        }`}
-      >
+      <main className="app-shell">
         {!spectrumOpen && (
           <GalleryHeader
             settings={store.snapshot.settings}
@@ -496,12 +456,7 @@ export function App({ fsOverride, previewOverride }: AppProps) {
             chromeHidden={chromeHidden}
             photoCount={store.snapshot.photos.length}
             activeTab={activeTab}
-            onTabChange={(nextTab) => {
-              if (nextTab !== activeTab) {
-                triggerPageDeckTransition(nextTab === 'albums' ? 'forward' : 'backward');
-                setActiveTab(nextTab);
-              }
-            }}
+            onTabChange={setActiveTab}
             viewMode={store.viewMode}
             onViewModeChange={store.setViewMode}
             filter={store.filter}
@@ -565,41 +520,21 @@ export function App({ fsOverride, previewOverride }: AppProps) {
         chromeHidden={activeViewerIndex >= 0 || chromeHidden}
         hasPhotos={store.snapshot.photos.length > 0}
         onGoGallery={() => {
-          if (lastSectionRef.current !== 0) {
-            triggerPageDeckTransition('backward');
-            lastSectionRef.current = 0;
-          }
           setSpectrumOpen(false);
           setActiveTab('gallery');
           setBlindBoxOpen(false);
           setSettingsOpen(false);
           setChromeHidden(false);
         }}
-        onOpenBlindBox={() => {
-          const dir = lastSectionRef.current <= 1 ? 'forward' : 'backward';
-          setBlindBoxDir(dir);
-          lastSectionRef.current = 1;
-          setSettingsOpen(false);
-          setBlindBoxOpen(true);
-        }}
+        onOpenBlindBox={() => setBlindBoxOpen(true)}
         onOpenImportMenu={() => setImportSheetOpen(true)}
         onOpenSpectrum={() => {
-          if (lastSectionRef.current !== 2) {
-            const dir = lastSectionRef.current < 2 ? 'forward' : 'backward';
-            triggerPageDeckTransition(dir);
-            lastSectionRef.current = 2;
-          }
           setSpectrumOpen(true);
           setBlindBoxOpen(false);
           setSettingsOpen(false);
           setChromeHidden(false);
         }}
-        onOpenSettings={() => {
-          setSettingsDir('forward');
-          lastSectionRef.current = 3;
-          setBlindBoxOpen(false);
-          setSettingsOpen(true);
-        }}
+        onOpenSettings={() => setSettingsOpen(true)}
       />
 
       {/* Liquid Glass "+ 入馆" Dual-Option Sheet (Album Import / Native Camera) */}
@@ -682,10 +617,6 @@ export function App({ fsOverride, previewOverride }: AppProps) {
           onExploreSimilarColor={(family) => {
             setViewerPhotoId(null);
             setSpectrumFamily(family);
-            if (lastSectionRef.current !== 2) {
-              triggerPageDeckTransition('forward');
-              lastSectionRef.current = 2;
-            }
             setSpectrumOpen(true);
             setChromeHidden(false);
           }}
@@ -713,13 +644,7 @@ export function App({ fsOverride, previewOverride }: AppProps) {
         open={blindBoxOpen}
         photos={store.snapshot.photos}
         thumbUrls={store.thumbUrls}
-        transitionDir={blindBoxDir}
-        onClose={() => {
-          const returnSection: 0 | 2 = spectrumOpen ? 2 : 0;
-          triggerPageDeckTransition(returnSection > 1 ? 'forward' : 'backward');
-          lastSectionRef.current = returnSection;
-          setBlindBoxOpen(false);
-        }}
+        onClose={() => setBlindBoxOpen(false)}
         onInspectInViewer={(p) => openPhotoInViewer(p)}
       />
 
@@ -755,14 +680,8 @@ export function App({ fsOverride, previewOverride }: AppProps) {
         storageStats={store.storageStats}
         currentVersion={appVersion}
         checkingUpdate={checkingUpdate}
-        transitionDir={settingsDir}
         onCheckUpdate={() => void handleManualCheckUpdate()}
-        onClose={() => {
-          const returnSection: 0 | 2 = spectrumOpen ? 2 : 0;
-          triggerPageDeckTransition('backward');
-          lastSectionRef.current = returnSection;
-          setSettingsOpen(false);
-        }}
+        onClose={() => setSettingsOpen(false)}
         onUpdateSettings={store.updateSettings}
         onSwitchTheme={handleSwitchTheme}
         onNotify={showNotice}
