@@ -50,6 +50,8 @@ import java.net.URL;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.Date;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -57,9 +59,12 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 @CapacitorPlugin(
     name = "LuminaMedia",
@@ -100,6 +105,8 @@ public class LuminaMediaPlugin extends Plugin {
     private static final String PREFS_NAME = "lumina_perm_prefs";
     private final ExecutorService ioPool = Executors.newFixedThreadPool(2);
     private final ExecutorService thumbPool = Executors.newFixedThreadPool(4);
+    private final AtomicBoolean updateDownloadCancelled = new AtomicBoolean(false);
+    private volatile HttpURLConnection activeUpdateConn = null;
     private volatile long lastThumbPruneMs = 0L;
 
     private SharedPreferences permPrefs() {
@@ -1447,6 +1454,154 @@ public class LuminaMediaPlugin extends Plugin {
         });
     }
 
+    private HttpURLConnection openFollowedConnection(
+        String startUrl,
+        int connectTimeoutMs,
+        int readTimeoutMs,
+        String rangeHeader
+    ) throws Exception {
+        String currentUrl = startUrl;
+        int redirects = 0;
+
+        while (redirects < 8) {
+            if (updateDownloadCancelled.get()) {
+                throw new IllegalStateException("CANCELLED");
+            }
+            if (!isAllowedPublicHttpsUrl(currentUrl)) {
+                throw new IllegalStateException("重定向目标协议或域名不合法");
+            }
+            URL urlObj = new URL(currentUrl);
+            HttpURLConnection conn = (HttpURLConnection) urlObj.openConnection();
+            conn.setConnectTimeout(connectTimeoutMs);
+            conn.setReadTimeout(readTimeoutMs);
+            conn.setInstanceFollowRedirects(false);
+            conn.setRequestProperty("Accept", "application/octet-stream, */*");
+            conn.setRequestProperty("Accept-Encoding", "identity");
+            conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 15) LuminaFolio-Android");
+            if (rangeHeader != null && !rangeHeader.isEmpty()) {
+                conn.setRequestProperty("Range", rangeHeader);
+            }
+
+            int code = conn.getResponseCode();
+            if (
+                code == HttpURLConnection.HTTP_MOVED_PERM ||
+                code == HttpURLConnection.HTTP_MOVED_TEMP ||
+                code == HttpURLConnection.HTTP_SEE_OTHER ||
+                code == 307 ||
+                code == 308
+            ) {
+                String loc = conn.getHeaderField("Location");
+                conn.disconnect();
+                if (loc == null || loc.isEmpty()) {
+                    throw new IllegalStateException("重定向地址为空");
+                }
+                currentUrl = new URL(urlObj, loc).toString();
+                redirects++;
+                continue;
+            }
+            if (code != HttpURLConnection.HTTP_OK && code != HttpURLConnection.HTTP_PARTIAL) {
+                conn.disconnect();
+                throw new IllegalStateException("HTTP " + code);
+            }
+            return conn;
+        }
+        throw new IllegalStateException("重定向次数过多或无法建立连接");
+    }
+
+    private List<String> rankUpdateSourcesBySpeed(List<String> candidates) {
+        if (candidates.size() <= 1) return candidates;
+
+        final List<String> winnerUrls = Collections.synchronizedList(new ArrayList<>());
+        final Map<String, Long> elapsedMap = new ConcurrentHashMap<>();
+        final CountDownLatch firstHit = new CountDownLatch(1);
+        final CountDownLatch allDone = new CountDownLatch(candidates.size());
+        ExecutorService probePool = Executors.newFixedThreadPool(Math.min(candidates.size(), 5));
+
+        for (final String url : candidates) {
+            probePool.execute(() -> {
+                HttpURLConnection probeConn = null;
+                long startMs = System.currentTimeMillis();
+                try {
+                    if (updateDownloadCancelled.get()) return;
+                    probeConn = openFollowedConnection(url, 3500, 3500, "bytes=0-65535");
+                    byte[] head = new byte[4];
+                    int readTotal = 0;
+                    try (InputStream in = probeConn.getInputStream()) {
+                        while (readTotal < 4) {
+                            int n = in.read(head, readTotal, 4 - readTotal);
+                            if (n <= 0) break;
+                            readTotal += n;
+                        }
+                    }
+                    boolean isZipMagic =
+                        readTotal == 4 &&
+                        (head[0] & 0xFF) == 0x50 &&
+                        (head[1] & 0xFF) == 0x4B &&
+                        (head[2] & 0xFF) == 0x03 &&
+                        (head[3] & 0xFF) == 0x04;
+                    if (isZipMagic) {
+                        elapsedMap.put(url, System.currentTimeMillis() - startMs);
+                        winnerUrls.add(url);
+                        firstHit.countDown();
+                    }
+                } catch (Exception ignored) {
+                    // Unreachable or invalid mirror
+                } finally {
+                    if (probeConn != null) {
+                        try {
+                            probeConn.disconnect();
+                        } catch (Exception ignored) {
+                            // ignore
+                        }
+                    }
+                    allDone.countDown();
+                }
+            });
+        }
+
+        try {
+            if (firstHit.await(3600, TimeUnit.MILLISECONDS)) {
+                // Give near-fastest backups a brief 350ms window to finish probing
+                allDone.await(350, TimeUnit.MILLISECONDS);
+            }
+        } catch (InterruptedException ignored) {
+            Thread.currentThread().interrupt();
+        } finally {
+            probePool.shutdownNow();
+        }
+
+        List<String> ranked = new ArrayList<>();
+        synchronized (winnerUrls) {
+            List<String> fast = new ArrayList<>(winnerUrls);
+            Collections.sort(fast, Comparator.comparingLong(u -> elapsedMap.getOrDefault(u, 99999L)));
+            ranked.addAll(fast);
+        }
+        for (String u : candidates) {
+            if (!ranked.contains(u)) {
+                ranked.add(u);
+            }
+        }
+        return ranked;
+    }
+
+    @PluginMethod
+    public void cancelUpdateDownload(PluginCall call) {
+        updateDownloadCancelled.set(true);
+        HttpURLConnection conn = activeUpdateConn;
+        if (conn != null) {
+            ioPool.execute(() -> {
+                try {
+                    conn.disconnect();
+                } catch (Exception ignored) {
+                    // ignore
+                }
+            });
+        }
+        JSObject res = new JSObject();
+        res.put("cancelled", true);
+        call.resolve(res);
+    }
+
     @PluginMethod
     public void downloadAndInstallUpdate(PluginCall call) {
         Set<String> uniqueUrls = new LinkedHashSet<>();
@@ -1469,7 +1624,10 @@ public class LuminaMediaPlugin extends Plugin {
             return;
         }
 
-        final List<String> candidateUrls = new ArrayList<>(uniqueUrls);
+        Double expectedDouble = call.getDouble("expectedSize", 0.0);
+        final long expectedSize = expectedDouble != null && expectedDouble > 0 ? expectedDouble.longValue() : 0L;
+        final List<String> rawCandidates = new ArrayList<>(uniqueUrls);
+        updateDownloadCancelled.set(false);
 
         ioPool.execute(() -> {
             Context ctx = getContext();
@@ -1481,67 +1639,48 @@ public class LuminaMediaPlugin extends Plugin {
                 updatesDir.mkdirs();
             }
 
+            JSObject probeEvent = new JSObject();
+            probeEvent.put("percent", 0);
+            probeEvent.put("downloadedBytes", 0);
+            probeEvent.put("totalBytes", expectedSize);
+            probeEvent.put("speedBytesPerSec", 0);
+            probeEvent.put("stage", "probing");
+            notifyListeners("updateDownloadProgress", probeEvent);
+
+            List<String> candidateUrls = rankUpdateSourcesBySpeed(rawCandidates);
+            if (updateDownloadCancelled.get()) {
+                call.reject("CANCELLED");
+                return;
+            }
+
             File readyApk = null;
             String succeededUrl = null;
             long finalTotalBytes = 0;
             String lastError = "连接超时";
 
             for (int srcIdx = 0; srcIdx < candidateUrls.size(); srcIdx++) {
+                if (updateDownloadCancelled.get()) {
+                    call.reject("CANCELLED");
+                    return;
+                }
                 String startUrl = candidateUrls.get(srcIdx);
                 File attemptFile = new File(
                     updatesDir,
                     "lumina-folio-update-" + System.currentTimeMillis() + "-" + srcIdx + ".apk"
                 );
                 HttpURLConnection conn = null;
+                boolean hasMoreFallbacks = srcIdx < candidateUrls.size() - 1;
                 try {
-                    String currentUrl = startUrl;
-                    int redirects = 0;
-                    boolean reachedOk = false;
+                    conn = openFollowedConnection(startUrl, 6000, 15000, null);
+                    activeUpdateConn = conn;
 
-                    while (redirects < 8) {
-                        if (!isAllowedPublicHttpsUrl(currentUrl)) {
-                            throw new IllegalStateException("重定向目标协议或域名不合法");
-                        }
-                        URL urlObj = new URL(currentUrl);
-                        conn = (HttpURLConnection) urlObj.openConnection();
-                        conn.setConnectTimeout(8000);
-                        conn.setReadTimeout(40000);
-                        conn.setInstanceFollowRedirects(false);
-                        conn.setRequestProperty("Accept", "application/octet-stream, */*");
-                        conn.setRequestProperty("User-Agent", "LuminaFolio-Android");
-                        int code = conn.getResponseCode();
-                        if (
-                            code == HttpURLConnection.HTTP_MOVED_PERM ||
-                            code == HttpURLConnection.HTTP_MOVED_TEMP ||
-                            code == HttpURLConnection.HTTP_SEE_OTHER ||
-                            code == 307 ||
-                            code == 308
-                        ) {
-                            String loc = conn.getHeaderField("Location");
-                            conn.disconnect();
-                            conn = null;
-                            if (loc == null || loc.isEmpty()) {
-                                throw new IllegalStateException("重定向地址为空");
-                            }
-                            currentUrl = new URL(urlObj, loc).toString();
-                            redirects++;
-                            continue;
-                        }
-                        if (code != HttpURLConnection.HTTP_OK) {
-                            throw new IllegalStateException("HTTP " + code);
-                        }
-                        reachedOk = true;
-                        break;
-                    }
-
-                    if (!reachedOk || conn == null) {
-                        throw new IllegalStateException("重定向次数过多或无法建立连接");
-                    }
-
-                    long totalBytes = conn.getContentLengthLong();
+                    long headerBytes = conn.getContentLengthLong();
+                    long effectiveTotal = headerBytes > 0 ? headerBytes : expectedSize;
                     long downloaded = 0;
-                    int lastPercent = -1;
+                    long streamStartMs = System.currentTimeMillis();
                     long lastEmitMs = 0;
+                    long lastProgressBytes = 0;
+                    long lastProgressMs = streamStartMs;
 
                     try (
                         InputStream in = conn.getInputStream();
@@ -1550,20 +1689,40 @@ public class LuminaMediaPlugin extends Plugin {
                         byte[] buf = new byte[65536];
                         int read;
                         while ((read = in.read(buf)) != -1) {
+                            if (updateDownloadCancelled.get()) {
+                                throw new IllegalStateException("CANCELLED");
+                            }
                             out.write(buf, 0, read);
                             downloaded += read;
                             long now = System.currentTimeMillis();
-                            int pct =
-                                totalBytes > 0
-                                    ? (int) Math.min(99, (downloaded * 100L) / totalBytes)
-                                    : 0;
-                            if (pct != lastPercent && (pct - lastPercent >= 2 || now - lastEmitMs >= 140)) {
-                                lastPercent = pct;
+
+                            // Slow-node / stalled-stream guard: switch to next mirror if average speed < 80 KB/s after 5s
+                            long elapsedStreamMs = now - streamStartMs;
+                            if (hasMoreFallbacks && elapsedStreamMs >= 5000L) {
+                                long avgBytesPerSec = (downloaded * 1000L) / Math.max(1L, elapsedStreamMs);
+                                if (avgBytesPerSec < 80L * 1024L) {
+                                    throw new IllegalStateException("当前节点较慢，自动切换备用高速节点");
+                                }
+                            }
+
+                            if (now - lastEmitMs >= 250L) {
+                                long windowMs = Math.max(1L, now - lastProgressMs);
+                                long windowBytes = Math.max(0L, downloaded - lastProgressBytes);
+                                long speedBps = (windowBytes * 1000L) / windowMs;
+                                int pct =
+                                    effectiveTotal > 0
+                                        ? (int) Math.min(99, (downloaded * 100L) / effectiveTotal)
+                                        : 0;
                                 lastEmitMs = now;
+                                lastProgressMs = now;
+                                lastProgressBytes = downloaded;
+
                                 JSObject p = new JSObject();
                                 p.put("percent", pct);
                                 p.put("downloadedBytes", downloaded);
-                                p.put("totalBytes", totalBytes);
+                                p.put("totalBytes", effectiveTotal);
+                                p.put("speedBytesPerSec", speedBps);
+                                p.put("stage", "downloading");
                                 p.put("sourceIndex", srcIdx);
                                 p.put("sourceCount", candidateUrls.size());
                                 notifyListeners("updateDownloadProgress", p);
@@ -1581,14 +1740,19 @@ public class LuminaMediaPlugin extends Plugin {
 
                     readyApk = attemptFile;
                     succeededUrl = startUrl;
-                    finalTotalBytes = totalBytes > 0 ? totalBytes : attemptFile.length();
+                    finalTotalBytes = effectiveTotal > 0 ? effectiveTotal : attemptFile.length();
                     break;
                 } catch (Exception ex) {
                     if (attemptFile.exists()) {
                         attemptFile.delete();
                     }
+                    if (updateDownloadCancelled.get() || "CANCELLED".equals(ex.getMessage())) {
+                        call.reject("CANCELLED");
+                        return;
+                    }
                     lastError = ex.getMessage() != null ? ex.getMessage() : "下载超时";
                 } finally {
+                    activeUpdateConn = null;
                     if (conn != null) {
                         conn.disconnect();
                     }
@@ -1604,6 +1768,8 @@ public class LuminaMediaPlugin extends Plugin {
             doneProgress.put("percent", 100);
             doneProgress.put("downloadedBytes", readyApk.length());
             doneProgress.put("totalBytes", finalTotalBytes);
+            doneProgress.put("speedBytesPerSec", 0);
+            doneProgress.put("stage", "done");
             notifyListeners("updateDownloadProgress", doneProgress);
 
             final File apkReady = readyApk;

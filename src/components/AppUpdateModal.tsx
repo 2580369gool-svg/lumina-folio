@@ -10,12 +10,30 @@ interface AppUpdateModalProps {
   release: ReleaseUpdateInfo | null;
   downloading: boolean;
   downloadProgress: number;
+  downloadStage?: 'probing' | 'downloading' | 'done';
+  downloadedBytes?: number;
+  totalBytes?: number;
+  speedBytesPerSec?: number;
   errorMessage?: string | null;
   downloadFailed?: boolean;
   onUpdateNow: () => void;
+  onCancelDownload?: () => void;
   onOpenInBrowser?: () => void;
   onCopyDownloadLink?: () => void;
   onClose: () => void;
+}
+
+function formatSizeMb(bytes?: number): string {
+  if (!bytes || bytes <= 0) return '';
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function formatSpeed(bps?: number): string {
+  if (!bps || bps <= 0) return '';
+  if (bps >= 1024 * 1024) {
+    return `${(bps / (1024 * 1024)).toFixed(1)} MB/s`;
+  }
+  return `${Math.max(1, Math.round(bps / 1024))} KB/s`;
 }
 
 function formatPublishedDate(iso?: string): string {
@@ -31,9 +49,14 @@ export function AppUpdateModal({
   release,
   downloading,
   downloadProgress,
+  downloadStage,
+  downloadedBytes = 0,
+  totalBytes = 0,
+  speedBytesPerSec = 0,
   errorMessage,
   downloadFailed = false,
   onUpdateNow,
+  onCancelDownload,
   onOpenInBrowser,
   onCopyDownloadLink,
   onClose,
@@ -145,16 +168,39 @@ export function AppUpdateModal({
 
         {downloading && (
           <div style={{ marginBottom: 12 }}>
-            <div className="row-between" style={{ fontSize: '0.73rem', marginBottom: 5 }}>
-              <span style={{ color: 'var(--text-secondary)' }}>正在下载安装包...</span>
+            <div className="row-between" style={{ fontSize: '0.73rem', marginBottom: 5, gap: 6 }}>
+              <span style={{ color: 'var(--text-secondary)' }}>
+                {downloadStage === 'probing'
+                  ? '正在测速优选高速节点...'
+                  : downloadedBytes > 0
+                    ? [
+                        `${formatSizeMb(downloadedBytes)}${
+                          totalBytes > 0 || release.apkSize > 0
+                            ? ` / ${formatSizeMb(totalBytes || release.apkSize)}`
+                            : ''
+                        }`,
+                        formatSpeed(speedBytesPerSec),
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')
+                    : '正在连接高速节点...'}
+              </span>
               <strong style={{ color: 'var(--accent-gold)', fontFamily: "'JetBrains Mono', monospace" }}>
-                {Math.min(100, Math.max(0, Math.round(downloadProgress)))}%
+                {downloadStage === 'probing'
+                  ? '测速中'
+                  : `${Math.min(100, Math.max(0, Math.round(downloadProgress)))}%`}
               </strong>
             </div>
             <div className="progress-track">
               <div
                 className="progress-fill"
-                style={{ width: `${Math.min(100, Math.max(2, downloadProgress))}%` }}
+                style={{
+                  width: `${
+                    downloadStage === 'probing'
+                      ? 8
+                      : Math.min(100, Math.max(2, downloadProgress))
+                  }%`,
+                }}
               />
             </div>
           </div>
@@ -228,13 +274,43 @@ export function AppUpdateModal({
               )}
             </div>
           </div>
+        ) : downloading ? (
+          <div className="row" style={{ gap: 8 }}>
+            {onCancelDownload && (
+              <button
+                type="button"
+                className="lg-pill lg-surface"
+                style={{ flex: 1, padding: '10px 12px', fontSize: '0.78rem' }}
+                onClick={() => {
+                  void triggerLightHaptic();
+                  onCancelDownload();
+                }}
+              >
+                取消下载
+              </button>
+            )}
+            {onOpenInBrowser && (
+              <button
+                type="button"
+                className="lg-pill lg-surface"
+                style={{ flex: 1.2, padding: '10px 12px', fontSize: '0.78rem' }}
+                onClick={() => {
+                  void triggerLightHaptic();
+                  onCancelDownload?.();
+                  onOpenInBrowser();
+                }}
+              >
+                <ExternalLink size={13} />
+                <span>改用浏览器下载</span>
+              </button>
+            )}
+          </div>
         ) : (
           <div className="row" style={{ gap: 8 }}>
             <button
               type="button"
               className="lg-pill lg-surface"
               style={{ flex: 1, padding: '10px 12px', fontSize: '0.8rem' }}
-              disabled={downloading}
               onClick={() => {
                 void triggerLightHaptic();
                 onClose();
@@ -247,14 +323,13 @@ export function AppUpdateModal({
               type="button"
               className="btn-primary"
               style={{ flex: 1.3, padding: '10px 12px', fontSize: '0.8rem' }}
-              disabled={downloading}
               onClick={() => {
                 void triggerLightHaptic();
                 onUpdateNow();
               }}
             >
               <Download size={15} />
-              <span>{downloading ? '下载中...' : '立即更新'}</span>
+              <span>立即更新</span>
             </button>
           </div>
         )}

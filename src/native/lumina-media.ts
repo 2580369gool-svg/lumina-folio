@@ -70,6 +70,8 @@ export interface UpdateDownloadProgress {
   percent: number;
   downloadedBytes: number;
   totalBytes: number;
+  speedBytesPerSec?: number;
+  stage?: 'probing' | 'downloading' | 'done';
   sourceIndex?: number;
   sourceCount?: number;
 }
@@ -121,7 +123,12 @@ interface LuminaMediaNativePlugin {
   captureWithCamera(options: { photoId: string }): Promise<CameraCaptureResult>;
   getAppVersion(): Promise<AppVersionInfo>;
   cleanupUpdateCache(): Promise<{ deletedCount: number }>;
-  downloadAndInstallUpdate(options: { url?: string; urls?: string[] }): Promise<DownloadAndInstallResult>;
+  downloadAndInstallUpdate(options: {
+    url?: string;
+    urls?: string[];
+    expectedSize?: number;
+  }): Promise<DownloadAndInstallResult>;
+  cancelUpdateDownload(): Promise<{ cancelled: boolean }>;
   openExternalUrl(options: { url: string }): Promise<{ opened: boolean }>;
   addListener(
     eventName: 'updateDownloadProgress',
@@ -308,7 +315,8 @@ export const luminaMediaBridge = {
 
   async downloadAndInstallUpdate(
     urlOrUrls: string | string[],
-    onProgress?: (progress: UpdateDownloadProgress) => void
+    onProgress?: (progress: UpdateDownloadProgress) => void,
+    expectedSize?: number
   ): Promise<DownloadAndInstallResult> {
     const candidates = (Array.isArray(urlOrUrls) ? urlOrUrls : [urlOrUrls]).filter(
       (u) => typeof u === 'string' && u.startsWith('https://')
@@ -330,10 +338,19 @@ export const luminaMediaBridge = {
       handle = await NativePlugin.addListener('updateDownloadProgress', onProgress);
     }
     try {
-      return await NativePlugin.downloadAndInstallUpdate({ url: primaryUrl, urls: candidates });
+      return await NativePlugin.downloadAndInstallUpdate({
+        url: primaryUrl,
+        urls: candidates,
+        expectedSize: expectedSize && expectedSize > 0 ? expectedSize : undefined,
+      });
     } finally {
       await handle?.remove();
     }
+  },
+
+  async cancelUpdateDownload(): Promise<void> {
+    if (!this.isNativeAvailable()) return;
+    await NativePlugin.cancelUpdateDownload().catch(() => undefined);
   },
 
   async openExternalUrl(url: string): Promise<boolean> {

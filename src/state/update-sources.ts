@@ -14,21 +14,25 @@ export const GITHUB_LATEST_RELEASE_API = `https://api.github.com/repos/${GITHUB_
  * Tried sequentially with short per-source timeout; official GitHub API acts as final fallback.
  */
 export const RELEASE_API_SOURCES: readonly string[] = [
+  `https://gh-proxy.org/${GITHUB_LATEST_RELEASE_API}`,
+  `https://edgeone.gh-proxy.com/${GITHUB_LATEST_RELEASE_API}`,
+  `https://hk.gh-proxy.com/${GITHUB_LATEST_RELEASE_API}`,
   `https://gh-proxy.com/${GITHUB_LATEST_RELEASE_API}`,
-  `https://ghfast.top/${GITHUB_LATEST_RELEASE_API}`,
-  `https://ghproxy.net/${GITHUB_LATEST_RELEASE_API}`,
+  `https://cdn.gh-proxy.com/${GITHUB_LATEST_RELEASE_API}`,
   GITHUB_LATEST_RELEASE_API,
 ];
 
 /**
  * Ordered acceleration proxy prefixes for GitHub Releases `.apk` downloads.
+ * Native downloader probes these concurrently to pick the fastest valid APK source first.
  * Empty string '' at the end represents direct official GitHub download fallback.
  */
 export const APK_DOWNLOAD_PROXY_PREFIXES: readonly string[] = [
+  'https://gh-proxy.org/',
+  'https://edgeone.gh-proxy.com/',
+  'https://hk.gh-proxy.com/',
   'https://gh-proxy.com/',
-  'https://ghfast.top/',
-  'https://ghproxy.net/',
-  'https://mirror.ghproxy.com/',
+  'https://cdn.gh-proxy.com/',
   '',
 ];
 

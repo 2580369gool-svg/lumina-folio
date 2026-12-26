@@ -186,13 +186,16 @@ describe('Batch 1: In-app GitHub Releases updater & modal', () => {
     expect(buildApkDownloadCandidates(ossUrl)).toEqual([ossUrl]);
   });
 
-  it('verifies LuminaMediaPlugin.java enforces 8s connect / 40s read timeout, redirects, >1MB and PK magic bytes', () => {
+  it('verifies LuminaMediaPlugin.java enforces 6s connect / 15s read timeout, concurrent speed probe, slow-node guard, redirects, >1MB and PK magic bytes', () => {
     const javaSrc = fs.readFileSync(
       path.resolve('android/app/src/main/java/com/luminafolio/gallery/LuminaMediaPlugin.java'),
       'utf8'
     );
-    expect(javaSrc).toContain('conn.setConnectTimeout(8000)');
-    expect(javaSrc).toContain('conn.setReadTimeout(40000)');
+    expect(javaSrc).toContain('openFollowedConnection(startUrl, 6000, 15000, null)');
+    expect(javaSrc).toContain('rankUpdateSourcesBySpeed');
+    expect(javaSrc).toContain('cancelUpdateDownload');
+    expect(javaSrc).toContain('80L * 1024L');
+    expect(javaSrc).toContain('expectedSize');
     expect(javaSrc).toContain('1024L * 1024L');
     expect(javaSrc).toContain('0x50');
     expect(javaSrc).toContain('0x4B');
@@ -268,6 +271,30 @@ describe('Batch 1: In-app GitHub Releases updater & modal', () => {
     expect(onOpenInBrowser).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole('button', { name: '复制下载链接' }));
     expect(onCopyDownloadLink).toHaveBeenCalledTimes(1);
+
+    // Downloading state displays live MB / speed and cancel control
+    const onCancelDownload = vi.fn();
+    rerender(
+      <AppUpdateModal
+        open={true}
+        currentVersion="2.0.0"
+        release={release}
+        downloading={true}
+        downloadProgress={28}
+        downloadStage="downloading"
+        downloadedBytes={8 * 1024 * 1024}
+        totalBytes={28 * 1024 * 1024}
+        speedBytesPerSec={1.4 * 1024 * 1024}
+        onUpdateNow={onUpdateNow}
+        onCancelDownload={onCancelDownload}
+        onOpenInBrowser={onOpenInBrowser}
+        onCopyDownloadLink={onCopyDownloadLink}
+        onClose={onClose}
+      />
+    );
+    expect(screen.getByText(/8\.0 MB \/ 28\.0 MB · 1\.4 MB\/s/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '取消下载' }));
+    expect(onCancelDownload).toHaveBeenCalledTimes(1);
   });
 
   it('parses Markdown release notes into clean headline and structured items without raw syntax', () => {

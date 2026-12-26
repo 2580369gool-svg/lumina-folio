@@ -75,6 +75,10 @@ export function App({ fsOverride, previewOverride }: AppProps) {
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [downloadingUpdate, setDownloadingUpdate] = useState(false);
   const [updateProgress, setUpdateProgress] = useState(0);
+  const [updateStage, setUpdateStage] = useState<'probing' | 'downloading' | 'done'>('probing');
+  const [updateDownloadedBytes, setUpdateDownloadedBytes] = useState(0);
+  const [updateTotalBytes, setUpdateTotalBytes] = useState(0);
+  const [updateSpeedBps, setUpdateSpeedBps] = useState(0);
   const [updateError, setUpdateError] = useState<string | null>(null);
   const [updateDownloadFailed, setUpdateDownloadFailed] = useState(false);
 
@@ -257,7 +261,11 @@ export function App({ fsOverride, previewOverride }: AppProps) {
   const handleInstallUpdate = async () => {
     if (!pendingUpdate || downloadingUpdate) return;
     setDownloadingUpdate(true);
-    setUpdateProgress(2);
+    setUpdateProgress(0);
+    setUpdateStage('probing');
+    setUpdateDownloadedBytes(0);
+    setUpdateTotalBytes(pendingUpdate.apkSize || 0);
+    setUpdateSpeedBps(0);
     setUpdateError(null);
     setUpdateDownloadFailed(false);
     const urls =
@@ -265,9 +273,17 @@ export function App({ fsOverride, previewOverride }: AppProps) {
         ? pendingUpdate.candidateApkUrls
         : [pendingUpdate.apkUrl];
     try {
-      const res = await luminaMediaBridge.downloadAndInstallUpdate(urls, (p) => {
-        setUpdateProgress(p.percent);
-      });
+      const res = await luminaMediaBridge.downloadAndInstallUpdate(
+        urls,
+        (p) => {
+          setUpdateProgress(p.percent);
+          if (p.stage) setUpdateStage(p.stage);
+          if (typeof p.downloadedBytes === 'number') setUpdateDownloadedBytes(p.downloadedBytes);
+          if (typeof p.totalBytes === 'number' && p.totalBytes > 0) setUpdateTotalBytes(p.totalBytes);
+          if (typeof p.speedBytesPerSec === 'number') setUpdateSpeedBps(p.speedBytesPerSec);
+        },
+        pendingUpdate.apkSize
+      );
       if (res.status === 'needs_permission') {
         setUpdateDownloadFailed(false);
         setUpdateError('请先在系统设置中开启“允许安装未知应用”，返回后再次点击“立即更新”');
@@ -275,12 +291,25 @@ export function App({ fsOverride, previewOverride }: AppProps) {
         setUpdateModalOpen(false);
         showNotice('安装包已就绪，请按系统提示完成覆盖安装');
       }
-    } catch {
-      setUpdateDownloadFailed(true);
-      setUpdateError('所有下载节点均超时或不可用，可重试、改用浏览器下载或复制链接。');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err || '');
+      if (msg.includes('CANCELLED')) {
+        setUpdateDownloadFailed(false);
+        setUpdateError(null);
+      } else {
+        setUpdateDownloadFailed(true);
+        setUpdateError('所有下载节点均超时或不可用，可重试、改用浏览器下载或复制链接。');
+      }
     } finally {
       setDownloadingUpdate(false);
     }
+  };
+
+  const handleCancelUpdateDownload = () => {
+    void luminaMediaBridge.cancelUpdateDownload();
+    setDownloadingUpdate(false);
+    setUpdateError(null);
+    setUpdateDownloadFailed(false);
   };
 
   const handleOpenUpdateInBrowser = () => {
@@ -728,9 +757,14 @@ export function App({ fsOverride, previewOverride }: AppProps) {
         release={pendingUpdate}
         downloading={downloadingUpdate}
         downloadProgress={updateProgress}
+        downloadStage={updateStage}
+        downloadedBytes={updateDownloadedBytes}
+        totalBytes={updateTotalBytes}
+        speedBytesPerSec={updateSpeedBps}
         errorMessage={updateError}
         downloadFailed={updateDownloadFailed}
         onUpdateNow={() => void handleInstallUpdate()}
+        onCancelDownload={handleCancelUpdateDownload}
         onOpenInBrowser={handleOpenUpdateInBrowser}
         onCopyDownloadLink={handleCopyUpdateLink}
         onClose={() => setUpdateModalOpen(false)}

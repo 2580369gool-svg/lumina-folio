@@ -64,7 +64,7 @@
 - [x] 版本号递增至 `v2.0.2`（`versionCode 7`）
 
 ## 8. v2.0.3 国内更新加速、全相册原生秒开与全屏同步深浅切换（已完成）
-- [x] 抽离 `update-sources.ts` 多源顺序降级配置，优化原生下载 8s/40s 超时、301-308 重定向、>1MB + `50 4B 03 04` APK 魔数完整性校验，以及全部源超时后的 3 项液态玻璃兜底操作
+- [x] 升级 `update-sources.ts` 为实测高速国内节点池（`gh-proxy.org` / `edgeone.gh-proxy.com` / `hk.gh-proxy.com` / `gh-proxy.com` / `cdn.gh-proxy.com` + 官方直连），原生层新增并发首包测速选优（`Range` + `50 4B 03 04` 魔数校验）、`expectedSize` 进度兜底、5 秒 `< 80 KB/s` 低速自动换源、250ms 实时 MB/网速回传以及中途取消/改用浏览器下载控制
 - [x] 深浅主题切换重构为纯 GPU 120Hz 底层双层背景 `opacity` 呼吸过渡（`.ambient-theme-dark` + `.ambient-theme-light` 280ms 独立合成层；文字/边框/毛玻璃底色瞬切消除脏灰与 CPU 重绘；`use-library-store` `updateSettings` 保留原数组引用 + `App.tsx` 稳定回调使 152+ 张馆藏列表 0 次 React 重渲染；StatusBar 延至下一 `rAF` 异步同步；右上角日月图标保留 280ms 轻柔旋转缩放呼吸动效）
 - [x] 光影色谱保持 v2.0.2 单主色归类编排，且切页与切换色系自动滚动至顶部首行
 - [x] 全相册选图器去除「加载更多」按钮，改用原生 4 线程磁盘缓存缩略图 + 零 Base64 直出 + 触底无缝静默分页
