@@ -21,6 +21,8 @@ export interface DeviceMediaEntry {
   capturedAt: number;
   bucketName: string;
   thumbnailDataUrl?: string;
+  thumbFileUri?: string;
+  thumbUrl?: string;
 }
 
 export interface CameraCaptureResult {
@@ -87,12 +89,16 @@ interface LuminaMediaNativePlugin {
     limit?: number;
     offset?: number;
     bucketName?: string;
+    includeThumbnails?: boolean;
   }): Promise<{
     items: DeviceMediaEntry[];
     buckets: string[];
     totalCount?: number;
     hasMore?: boolean;
   }>;
+  loadDeviceThumbnails(options: {
+    items: Array<{ id: string; contentUri: string }>;
+  }): Promise<{ thumbs: Record<string, string> }>;
   copyUriToPrivateOriginal(options: {
     contentUri: string;
     photoId: string;
@@ -176,6 +182,7 @@ export const luminaMediaBridge = {
     limit?: number;
     offset?: number;
     bucketName?: string;
+    includeThumbnails?: boolean;
   }): Promise<{
     items: DeviceMediaEntry[];
     buckets: string[];
@@ -185,7 +192,37 @@ export const luminaMediaBridge = {
     if (!this.isNativeAvailable()) {
       return { items: [], buckets: [], totalCount: 0, hasMore: false };
     }
-    return NativePlugin.listDevicePhotos(options ?? {});
+    const res = await NativePlugin.listDevicePhotos(options ?? {});
+    return {
+      ...res,
+      items: (res.items ?? []).map((item) => ({
+        ...item,
+        thumbUrl: item.thumbFileUri
+          ? Capacitor.convertFileSrc(item.thumbFileUri)
+          : item.thumbUrl || item.thumbnailDataUrl,
+      })),
+    };
+  },
+
+  async loadDeviceThumbnails(
+    items: Array<{ id: string; contentUri: string }>
+  ): Promise<Record<string, string>> {
+    if (!this.isNativeAvailable() || items.length === 0) {
+      return {};
+    }
+    try {
+      const res = await NativePlugin.loadDeviceThumbnails({ items });
+      const raw = res?.thumbs ?? {};
+      const converted: Record<string, string> = {};
+      for (const [id, fileUri] of Object.entries(raw)) {
+        if (fileUri) {
+          converted[id] = Capacitor.convertFileSrc(fileUri);
+        }
+      }
+      return converted;
+    } catch {
+      return {};
+    }
   },
 
   async copyUriToPrivateOriginal(

@@ -49,13 +49,17 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Date;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 @CapacitorPlugin(
     name = "LuminaMedia",
@@ -95,6 +99,8 @@ import java.util.concurrent.Executors;
 public class LuminaMediaPlugin extends Plugin {
     private static final String PREFS_NAME = "lumina_perm_prefs";
     private final ExecutorService ioPool = Executors.newFixedThreadPool(2);
+    private final ExecutorService thumbPool = Executors.newFixedThreadPool(4);
+    private volatile long lastThumbPruneMs = 0L;
 
     private SharedPreferences permPrefs() {
         return getContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
@@ -231,14 +237,18 @@ public class LuminaMediaPlugin extends Plugin {
 
     @PluginMethod
     public void listDevicePhotos(PluginCall call) {
-        int limit = Math.max(1, Math.min(200, call.getInt("limit", 72)));
+        int limit = Math.max(1, Math.min(500, call.getInt("limit", 300)));
         int offset = Math.max(0, call.getInt("offset", 0));
         String bucketFilter = call.getString("bucketName", "");
+        boolean includeThumbnails = Boolean.TRUE.equals(call.getBoolean("includeThumbnails", true));
 
         ioPool.execute(() -> {
             try {
                 Context ctx = getContext();
                 ContentResolver resolver = ctx.getContentResolver();
+                File thumbCacheDir = new File(ctx.getCacheDir(), "picker_thumbs");
+                boolean thumbDirExists = thumbCacheDir.isDirectory();
+
                 String[] projection = new String[] {
                     MediaStore.Images.Media._ID,
                     MediaStore.Images.Media.DISPLAY_NAME,
@@ -311,12 +321,13 @@ public class LuminaMediaPlugin extends Plugin {
                             int count = 0;
                             do {
                                 long id = cursor.getLong(idCol);
+                                String idStr = String.valueOf(id);
                                 Uri itemUri = ContentUris.withAppendedId(
                                     MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
                                     id
                                 );
                                 JSObject obj = new JSObject();
-                                obj.put("id", String.valueOf(id));
+                                obj.put("id", idStr);
                                 obj.put("contentUri", itemUri.toString());
                                 obj.put("displayName", cursor.getString(nameCol));
                                 obj.put("mimeType", cursor.getString(mimeCol));
@@ -328,11 +339,18 @@ public class LuminaMediaPlugin extends Plugin {
                                 obj.put("capturedAt", taken > 0 ? taken : added);
                                 obj.put("bucketName", cursor.getString(bucketCol));
 
-                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                if (thumbDirExists) {
+                                    File cachedThumb = new File(thumbCacheDir, "t_" + idStr + ".jpg");
+                                    if (cachedThumb.isFile() && cachedThumb.length() > 100) {
+                                        obj.put("thumbFileUri", Uri.fromFile(cachedThumb).toString());
+                                    }
+                                }
+
+                                if (includeThumbnails && !obj.has("thumbFileUri") && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                                     try {
-                                        Bitmap bmp = resolver.loadThumbnail(itemUri, new Size(220, 220), null);
+                                        Bitmap bmp = resolver.loadThumbnail(itemUri, new Size(200, 200), null);
                                         ByteArrayOutputStream bos = new ByteArrayOutputStream();
-                                        bmp.compress(Bitmap.CompressFormat.JPEG, 74, bos);
+                                        bmp.compress(Bitmap.CompressFormat.JPEG, 72, bos);
                                         bmp.recycle();
                                         String b64 = Base64.encodeToString(bos.toByteArray(), Base64.NO_WRAP);
                                         obj.put("thumbnailDataUrl", "data:image/jpeg;base64," + b64);
@@ -361,6 +379,146 @@ public class LuminaMediaPlugin extends Plugin {
                 call.resolve(res);
             } catch (Exception ex) {
                 call.reject("listDevicePhotos failed: " + ex.getMessage());
+            }
+        });
+    }
+
+    private void prunePickerThumbCacheIfNeeded(File cacheDir) {
+        long now = System.currentTimeMillis();
+        if (now - lastThumbPruneMs < 300_000L) return;
+        lastThumbPruneMs = now;
+        try {
+            File[] files = cacheDir.listFiles();
+            if (files == null || files.length <= 1500) return;
+            Arrays.sort(files, (a, b) -> Long.compare(a.lastModified(), b.lastModified()));
+            int toDelete = files.length - 1200;
+            for (int i = 0; i < toDelete; i++) {
+                if (files[i] != null && files[i].isFile()) {
+                    files[i].delete();
+                }
+            }
+        } catch (Exception ignored) {
+            // Non-critical cache maintenance
+        }
+    }
+
+    @PluginMethod
+    public void loadDeviceThumbnails(PluginCall call) {
+        JSArray reqItems = call.getArray("items");
+        if (reqItems == null || reqItems.length() == 0) {
+            JSObject empty = new JSObject();
+            empty.put("thumbs", new JSObject());
+            call.resolve(empty);
+            return;
+        }
+
+        final List<String[]> pairs = new ArrayList<>();
+        int maxCount = Math.min(36, reqItems.length());
+        for (int i = 0; i < maxCount; i++) {
+            try {
+                org.json.JSONObject item = reqItems.getJSONObject(i);
+                String id = item.optString("id", "").trim();
+                String uri = item.optString("contentUri", "").trim();
+                if (!id.isEmpty() && uri.startsWith("content://")) {
+                    pairs.add(new String[] { id, uri });
+                }
+            } catch (Exception ignored) {
+                // Skip malformed entry
+            }
+        }
+
+        if (pairs.isEmpty()) {
+            JSObject empty = new JSObject();
+            empty.put("thumbs", new JSObject());
+            call.resolve(empty);
+            return;
+        }
+
+        ioPool.execute(() -> {
+            try {
+                Context ctx = getContext();
+                ContentResolver resolver = ctx.getContentResolver();
+                File cacheDir = new File(ctx.getCacheDir(), "picker_thumbs");
+                if (!cacheDir.exists()) {
+                    cacheDir.mkdirs();
+                }
+
+                final Map<String, String> resolvedMap = new ConcurrentHashMap<>();
+                List<Future<?>> futures = new ArrayList<>(pairs.size());
+
+                for (final String[] pair : pairs) {
+                    final String id = pair[0];
+                    final String uriStr = pair[1];
+                    final String safeId = id.replaceAll("[^a-zA-Z0-9_-]", "");
+                    if (safeId.isEmpty()) continue;
+
+                    futures.add(
+                        thumbPool.submit(() -> {
+                            File dest = new File(cacheDir, "t_" + safeId + ".jpg");
+                            if (dest.isFile() && dest.length() > 100) {
+                                resolvedMap.put(id, Uri.fromFile(dest).toString());
+                                return;
+                            }
+
+                            Bitmap bmp = null;
+                            try {
+                                Uri uri = Uri.parse(uriStr);
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                    bmp = resolver.loadThumbnail(uri, new Size(180, 180), null);
+                                } else {
+                                    BitmapFactory.Options opts = new BitmapFactory.Options();
+                                    opts.inSampleSize = 8;
+                                    try (InputStream in = resolver.openInputStream(uri)) {
+                                        if (in != null) bmp = BitmapFactory.decodeStream(in, null, opts);
+                                    }
+                                }
+                                if (bmp == null) return;
+
+                                File tmp = new File(cacheDir, "t_" + safeId + "_" + Thread.currentThread().getId() + ".tmp");
+                                try (FileOutputStream fos = new FileOutputStream(tmp)) {
+                                    bmp.compress(Bitmap.CompressFormat.JPEG, 72, fos);
+                                    fos.flush();
+                                }
+                                if (!tmp.renameTo(dest)) {
+                                    if (!dest.isFile()) {
+                                        tmp.delete();
+                                        return;
+                                    }
+                                    tmp.delete();
+                                }
+                                if (dest.isFile() && dest.length() > 100) {
+                                    resolvedMap.put(id, Uri.fromFile(dest).toString());
+                                }
+                            } catch (Exception ignored) {
+                                // Skip unreadable media gracefully
+                            } finally {
+                                if (bmp != null && !bmp.isRecycled()) {
+                                    bmp.recycle();
+                                }
+                            }
+                        })
+                    );
+                }
+
+                for (Future<?> f : futures) {
+                    try {
+                        f.get();
+                    } catch (Exception ignored) {
+                        // Continue remaining thumbnails
+                    }
+                }
+
+                prunePickerThumbCacheIfNeeded(cacheDir);
+
+                JSObject thumbsObj = new JSObject();
+                for (Map.Entry<String, String> e : resolvedMap.entrySet()) {
+                    thumbsObj.put(e.getKey(), e.getValue());
+                }
+                JSObject res = new JSObject();
+                res.put("thumbs", thumbsObj);
+                call.resolve(res);
+            } catch (Exception ex) {
+                call.reject("loadDeviceThumbnails failed: " + ex.getMessage());
             }
         });
     }

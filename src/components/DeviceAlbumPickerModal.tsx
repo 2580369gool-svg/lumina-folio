@@ -1,5 +1,5 @@
 import { Check, ChevronLeft, ChevronRight, FolderOpen, ImagePlus, ShieldAlert, X } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { triggerLightHaptic } from '../media/haptics';
 import {
   luminaMediaBridge,
@@ -21,7 +21,9 @@ interface DeviceAlbumPickerModalProps {
   onPermissionPermanentlyDenied?: (scope: 'photos' | 'camera') => void;
 }
 
-const PAGE_SIZE = 60;
+const METADATA_PAGE_SIZE = 300;
+const THUMB_BATCH_SIZE = 18;
+const MAX_CONCURRENT_THUMB_BATCHES = 2;
 
 export function DeviceAlbumPickerModal({
   open,
@@ -39,11 +41,12 @@ export function DeviceAlbumPickerModal({
   const [items, setItems] = useState<DeviceMediaEntry[]>([]);
   const [totalCount, setTotalCount] = useState<number>(0);
   const [hasMore, setHasMore] = useState<boolean>(false);
+  const [thumbMap, setThumbMap] = useState<Record<string, string>>({});
   const [selectedMap, setSelectedMap] = useState<Map<string, DeviceMediaEntry>>(new Map());
   const [loading, setLoading] = useState(false);
-  const [loadingMore, setLoadingMore] = useState(false);
   const [previewIndex, setPreviewIndex] = useState<number | null>(null);
   const [previewHighResUrl, setPreviewHighResUrl] = useState<string | null>(null);
+
   const loadSeqRef = useRef(0);
   const nextOffsetRef = useRef(0);
   const loadingMoreRef = useRef(false);
@@ -51,11 +54,131 @@ export function DeviceAlbumPickerModal({
   const previewReqSeqRef = useRef(0);
   const previewSwipeRef = useRef<{ x: number; y: number } | null>(null);
 
+  // Fast batched native thumbnail loader with Viewport IntersectionObserver prefetch
+  const thumbMapRef = useRef<Record<string, string>>({});
+  thumbMapRef.current = thumbMap;
+  const itemLookupRef = useRef<Map<string, DeviceMediaEntry>>(new Map());
+  const pendingThumbIdsRef = useRef<Set<string>>(new Set());
+  const inFlightThumbIdsRef = useRef<Set<string>>(new Set());
+  const activeThumbWorkersRef = useRef(0);
+  const flushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const observerRef = useRef<IntersectionObserver | null>(null);
+  const observedElsRef = useRef<Map<string, HTMLElement>>(new Map());
+
   const previewEntry = previewIndex !== null ? items[previewIndex] ?? null : null;
 
   useBackHandler(open && previewIndex !== null, () => setPreviewIndex(null));
   useBackHandler(open && previewIndex === null, onClose);
   useScrollLock(open);
+
+  const drainThumbQueue = useCallback(() => {
+    const seq = loadSeqRef.current;
+    while (
+      activeThumbWorkersRef.current < MAX_CONCURRENT_THUMB_BATCHES &&
+      pendingThumbIdsRef.current.size > 0
+    ) {
+      const batch: Array<{ id: string; contentUri: string }> = [];
+      for (const id of Array.from(pendingThumbIdsRef.current)) {
+        pendingThumbIdsRef.current.delete(id);
+        if (thumbMapRef.current[id] || inFlightThumbIdsRef.current.has(id)) continue;
+        const entry = itemLookupRef.current.get(id);
+        if (!entry || !entry.contentUri) continue;
+        inFlightThumbIdsRef.current.add(id);
+        batch.push({ id: entry.id, contentUri: entry.contentUri });
+        if (batch.length >= THUMB_BATCH_SIZE) break;
+      }
+
+      if (batch.length === 0) break;
+
+      activeThumbWorkersRef.current += 1;
+      void luminaMediaBridge
+        .loadDeviceThumbnails(batch)
+        .then((loaded) => {
+          if (seq !== loadSeqRef.current) return;
+          if (Object.keys(loaded).length > 0) {
+            setThumbMap((prev) => ({ ...prev, ...loaded }));
+          }
+        })
+        .finally(() => {
+          for (const b of batch) {
+            inFlightThumbIdsRef.current.delete(b.id);
+          }
+          activeThumbWorkersRef.current = Math.max(0, activeThumbWorkersRef.current - 1);
+          if (seq === loadSeqRef.current && pendingThumbIdsRef.current.size > 0) {
+            drainThumbQueue();
+          }
+        });
+    }
+  }, []);
+
+  const enqueueThumbIds = useCallback(
+    (ids: string[], immediate = false) => {
+      let added = false;
+      for (const id of ids) {
+        if (!thumbMapRef.current[id] && !inFlightThumbIdsRef.current.has(id)) {
+          pendingThumbIdsRef.current.add(id);
+          added = true;
+        }
+      }
+      if (!added) return;
+      if (immediate) {
+        if (flushTimerRef.current) {
+          clearTimeout(flushTimerRef.current);
+          flushTimerRef.current = null;
+        }
+        drainThumbQueue();
+      } else if (!flushTimerRef.current) {
+        flushTimerRef.current = setTimeout(() => {
+          flushTimerRef.current = null;
+          drainThumbQueue();
+        }, 20);
+      }
+    },
+    [drainThumbQueue]
+  );
+
+  // Set up IntersectionObserver with 650px prefetch margin for silky native-like scrolling
+  useEffect(() => {
+    if (!open || typeof IntersectionObserver === 'undefined') return;
+    const rootEl = scrollBodyRef.current;
+    const obs = new IntersectionObserver(
+      (entries) => {
+        const visibleIds: string[] = [];
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          const id = (entry.target as HTMLElement).dataset.pickerItem;
+          if (id) {
+            visibleIds.push(id);
+            obs.unobserve(entry.target);
+            observedElsRef.current.delete(id);
+          }
+        }
+        if (visibleIds.length > 0) {
+          enqueueThumbIds(visibleIds, false);
+        }
+      },
+      { root: rootEl, rootMargin: '650px 0px' }
+    );
+    observerRef.current = obs;
+    for (const [id, el] of observedElsRef.current.entries()) {
+      if (!thumbMapRef.current[id]) {
+        obs.observe(el);
+      }
+    }
+    return () => {
+      obs.disconnect();
+      observerRef.current = null;
+    };
+  }, [open, enqueueThumbIds]);
+
+  useEffect(() => {
+    return () => {
+      if (flushTimerRef.current) {
+        clearTimeout(flushTimerRef.current);
+        flushTimerRef.current = null;
+      }
+    };
+  }, []);
 
   // On-demand high-res streaming preview for the currently opened device photo
   useEffect(() => {
@@ -83,13 +206,30 @@ export function DeviceAlbumPickerModal({
     };
   }, [open, previewEntry?.id, previewEntry?.contentUri, previewEntry?.displayName, previewEntry?.mimeType]);
 
+  const seedThumbsFromEntries = (entries: DeviceMediaEntry[]) => {
+    const initial: Record<string, string> = {};
+    for (const item of entries) {
+      itemLookupRef.current.set(item.id, item);
+      const readyUrl = item.thumbUrl || item.thumbnailDataUrl;
+      if (readyUrl) {
+        initial[item.id] = readyUrl;
+      }
+    }
+    if (Object.keys(initial).length > 0) {
+      setThumbMap((prev) => ({ ...prev, ...initial }));
+    }
+  };
+
   const loadPhotos = async (bucket = '') => {
     const seq = ++loadSeqRef.current;
     nextOffsetRef.current = 0;
     loadingMoreRef.current = false;
+    pendingThumbIdsRef.current.clear();
+    inFlightThumbIdsRef.current.clear();
+    itemLookupRef.current.clear();
+    observedElsRef.current.clear();
     setPreviewIndex(null);
     setLoading(true);
-    setLoadingMore(false);
     setHasMore(false);
     setTotalCount(0);
     if (scrollBodyRef.current) {
@@ -112,11 +252,13 @@ export function DeviceAlbumPickerModal({
         }
       }
       const res = await luminaMediaBridge.listDevicePhotos({
-        limit: PAGE_SIZE,
+        limit: METADATA_PAGE_SIZE,
         offset: 0,
         bucketName: bucket,
+        includeThumbnails: false,
       });
       if (seq !== loadSeqRef.current) return;
+      seedThumbsFromEntries(res.items);
       setItems(res.items);
       nextOffsetRef.current = res.items.length;
       const resolvedTotal =
@@ -127,9 +269,18 @@ export function DeviceAlbumPickerModal({
       const more =
         typeof res.hasMore === 'boolean'
           ? res.hasMore
-          : res.items.length >= PAGE_SIZE;
+          : res.items.length >= METADATA_PAGE_SIZE;
       setHasMore(more);
       if (res.buckets.length > 0) setBuckets(res.buckets);
+
+      // Immediately warm first 24 visible thumbnails concurrently on 4 native threads
+      const firstBatchIds = res.items
+        .slice(0, 24)
+        .filter((it) => !(it.thumbUrl || it.thumbnailDataUrl))
+        .map((it) => it.id);
+      if (firstBatchIds.length > 0) {
+        enqueueThumbIds(firstBatchIds, true);
+      }
     } finally {
       if (seq === loadSeqRef.current) {
         setLoading(false);
@@ -142,15 +293,16 @@ export function DeviceAlbumPickerModal({
     const seq = loadSeqRef.current;
     const offset = nextOffsetRef.current;
     loadingMoreRef.current = true;
-    setLoadingMore(true);
     try {
       const res = await luminaMediaBridge.listDevicePhotos({
-        limit: PAGE_SIZE,
+        limit: METADATA_PAGE_SIZE,
         offset,
         bucketName: activeBucket,
+        includeThumbnails: false,
       });
       if (seq !== loadSeqRef.current) return;
       nextOffsetRef.current = offset + res.items.length;
+      seedThumbsFromEntries(res.items);
       setItems((prev) => {
         if (res.items.length === 0) return prev;
         const seen = new Set(prev.map((x) => x.id));
@@ -162,19 +314,18 @@ export function DeviceAlbumPickerModal({
       }
       const more =
         res.items.length > 0 &&
-        (typeof res.hasMore === 'boolean' ? res.hasMore : res.items.length >= PAGE_SIZE);
+        (typeof res.hasMore === 'boolean' ? res.hasMore : res.items.length >= METADATA_PAGE_SIZE);
       setHasMore(more);
     } finally {
       if (seq === loadSeqRef.current) {
         loadingMoreRef.current = false;
-        setLoadingMore(false);
       }
     }
   };
 
   const handleScrollBody = (e: React.UIEvent<HTMLDivElement>) => {
     const el = e.currentTarget;
-    if (el.scrollHeight - el.scrollTop - el.clientHeight < 260) {
+    if (el.scrollHeight - el.scrollTop - el.clientHeight < 1400) {
       void loadMorePhotos();
     }
   };
@@ -221,11 +372,13 @@ export function DeviceAlbumPickerModal({
     if (nextIdx >= 0 && nextIdx < items.length) {
       void triggerLightHaptic();
       setPreviewIndex(nextIdx);
-      if (nextIdx >= items.length - 6 && hasMore) {
+      if (nextIdx >= items.length - 12 && hasMore) {
         void loadMorePhotos();
       }
     }
   };
+
+  const totalDisplayCount = Math.max(items.length, totalCount);
 
   return (
     <div className="modal-overlay" onClick={onClose}>
@@ -235,9 +388,12 @@ export function DeviceAlbumPickerModal({
         onClick={(e) => e.stopPropagation()}
       >
         <div className="sheet-title" style={{ flexShrink: 0 }}>
-          <div className="row">
-            <FolderOpen size={17} color="var(--accent-gold)" />
-            <span>{customTitle || '相册直选入馆（点图预览 · 点右上角勾选）'}</span>
+          <div className="row" style={{ gap: 6, minWidth: 0 }}>
+            <FolderOpen size={17} color="var(--accent-gold)" style={{ flexShrink: 0 }} />
+            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {customTitle ||
+                `手机相册${totalDisplayCount > 0 ? ` · 共 ${totalDisplayCount} 张` : ''}`}
+            </span>
           </div>
           <button type="button" aria-label="关闭" className="lg-pill icon-btn" onClick={onClose}>
             <X size={16} />
@@ -343,7 +499,7 @@ export function DeviceAlbumPickerModal({
             </div>
           ) : loading ? (
             <div style={{ padding: '44px 0', textAlign: 'center', fontSize: '0.82rem', color: 'var(--text-muted)' }}>
-              正在扫描手机相册原图...
+              正在读取相册...
             </div>
           ) : items.length === 0 ? (
             <div className="empty-state lg-surface">
@@ -365,14 +521,28 @@ export function DeviceAlbumPickerModal({
                 display: 'grid',
                 gridTemplateColumns: 'repeat(3, 1fr)',
                 gap: 6,
+                paddingBottom: 10,
               }}
             >
               {items.map((entry, idx) => {
                 const isSelected = selectedMap.has(entry.id);
+                const thumbSrc = thumbMap[entry.id] || entry.thumbUrl || entry.thumbnailDataUrl;
                 return (
                   <div
                     key={entry.id}
                     data-picker-item={entry.id}
+                    ref={(node) => {
+                      if (node && !thumbSrc) {
+                        observedElsRef.current.set(entry.id, node);
+                        observerRef.current?.observe(node);
+                      } else if (!node) {
+                        const prev = observedElsRef.current.get(entry.id);
+                        if (prev) {
+                          observerRef.current?.unobserve(prev);
+                          observedElsRef.current.delete(entry.id);
+                        }
+                      }
+                    }}
                     onClick={() => {
                       void triggerLightHaptic();
                       setPreviewIndex(idx);
@@ -385,15 +555,18 @@ export function DeviceAlbumPickerModal({
                       cursor: 'pointer',
                       border: isSelected
                         ? '2px solid #fbbf24'
-                        : '0.5px solid rgba(255,255,255,0.16)',
-                      background: 'rgba(0,0,0,0.28)',
+                        : '0.5px solid rgba(255,255,255,0.14)',
+                      background: 'rgba(148,163,184,0.12)',
+                      contain: 'layout style paint',
+                      contentVisibility: 'auto',
+                      containIntrinsicSize: '104px 104px',
                     }}
                   >
-                    {entry.thumbnailDataUrl ? (
+                    {thumbSrc && (
                       <img
-                        src={entry.thumbnailDataUrl}
+                        src={thumbSrc}
                         alt={entry.displayName}
-                        loading="lazy"
+                        loading={idx < 21 ? 'eager' : 'lazy'}
                         decoding="async"
                         draggable={false}
                         style={{
@@ -401,23 +574,9 @@ export function DeviceAlbumPickerModal({
                           height: '100%',
                           objectFit: 'cover',
                           pointerEvents: 'none',
+                          display: 'block',
                         }}
                       />
-                    ) : (
-                      <div
-                        style={{
-                          width: '100%',
-                          height: '100%',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          fontSize: '0.64rem',
-                          padding: 4,
-                          textAlign: 'center',
-                        }}
-                      >
-                        {entry.displayName}
-                      </div>
                     )}
                     <button
                       type="button"
@@ -479,28 +638,6 @@ export function DeviceAlbumPickerModal({
                   </div>
                 );
               })}
-            </div>
-          )}
-
-          {!loading && items.length > 0 && (
-            <div style={{ padding: '14px 0 8px', textAlign: 'center' }}>
-              {hasMore ? (
-                <button
-                  type="button"
-                  className="lg-pill"
-                  disabled={loadingMore}
-                  style={{ fontSize: '0.73rem', padding: '6px 14px' }}
-                  onClick={() => void loadMorePhotos()}
-                >
-                  {loadingMore
-                    ? '正在加载更多照片...'
-                    : `加载更多（已显示 ${items.length}${totalCount > items.length ? ` / 共 ${totalCount}` : ''} 张）`}
-                </button>
-              ) : (
-                <span style={{ fontSize: '0.71rem', color: 'var(--text-muted)' }}>
-                  已显示全部 {Math.max(items.length, totalCount)} 张照片
-                </span>
-              )}
             </div>
           )}
         </div>
@@ -570,7 +707,7 @@ export function DeviceAlbumPickerModal({
                 fontFamily: "'JetBrains Mono', monospace",
               }}
             >
-              {previewIndex + 1} / {Math.max(items.length, totalCount)}
+              {previewIndex + 1} / {totalDisplayCount}
             </span>
 
             <button
@@ -621,7 +758,13 @@ export function DeviceAlbumPickerModal({
             )}
 
             <img
-              src={previewHighResUrl || previewEntry.thumbnailDataUrl || ''}
+              src={
+                previewHighResUrl ||
+                thumbMap[previewEntry.id] ||
+                previewEntry.thumbUrl ||
+                previewEntry.thumbnailDataUrl ||
+                ''
+              }
               alt={previewEntry.displayName}
               draggable={false}
               style={{

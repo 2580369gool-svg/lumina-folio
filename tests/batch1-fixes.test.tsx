@@ -335,7 +335,7 @@ describe('DeviceAlbumPickerModal: Pagination & Large-Photo Preview', () => {
         />
       );
 
-      await screen.findByText('已显示全部 2 张照片');
+      await screen.findByText(/手机相册 · 共 2 张/);
       const card = container.querySelector('[data-picker-item="p-1"]') as HTMLElement;
       fireEvent.click(card);
       expect(screen.getByRole('dialog', { name: '预览相册大图' })).toBeTruthy();
@@ -355,7 +355,8 @@ describe('DeviceAlbumPickerModal: Pagination & Large-Photo Preview', () => {
       listSpy.mockRestore();
     }
   });
-  it('loads subsequent pages via offset and shows total photo count instead of capping at 90', async () => {
+
+  it('omits the Load More button, loads metadata fast (300/page, no inline base64), and seamlessly loads remaining pages on scroll', async () => {
     const makeEntry = (i: number): DeviceMediaEntry => ({
       id: `m-${i}`,
       contentUri: `content://media/external/images/media/${i}`,
@@ -366,11 +367,10 @@ describe('DeviceAlbumPickerModal: Pagination & Large-Photo Preview', () => {
       height: 3000,
       capturedAt: 1700000000000 - i * 1000,
       bucketName: 'Camera',
-      thumbnailDataUrl: 'data:image/jpeg;base64,AA==',
     });
 
-    const page1 = Array.from({ length: 60 }, (_, i) => makeEntry(i + 1));
-    const page2 = Array.from({ length: 45 }, (_, i) => makeEntry(i + 61));
+    const page1 = Array.from({ length: 300 }, (_, i) => makeEntry(i + 1));
+    const page2 = Array.from({ length: 45 }, (_, i) => makeEntry(i + 301));
 
     const permSpy = vi.spyOn(luminaMediaBridge, 'getPermissionsStatus').mockResolvedValue({
       photos: 'all',
@@ -382,11 +382,14 @@ describe('DeviceAlbumPickerModal: Pagination & Large-Photo Preview', () => {
     });
     const listSpy = vi
       .spyOn(luminaMediaBridge, 'listDevicePhotos')
-      .mockResolvedValueOnce({ items: page1, buckets: ['Camera'], totalCount: 105, hasMore: true })
-      .mockResolvedValueOnce({ items: page2, buckets: [], totalCount: 105, hasMore: false });
+      .mockResolvedValueOnce({ items: page1, buckets: ['Camera'], totalCount: 345, hasMore: true })
+      .mockResolvedValueOnce({ items: page2, buckets: [], totalCount: 345, hasMore: false });
+    const thumbSpy = vi.spyOn(luminaMediaBridge, 'loadDeviceThumbnails').mockResolvedValue({
+      'm-1': 'https://localhost/_capacitor_file_/cache/picker_thumbs/t_m-1.jpg',
+    });
 
     try {
-      render(
+      const { container } = render(
         <DeviceAlbumPickerModal
           open={true}
           onClose={vi.fn()}
@@ -395,16 +398,41 @@ describe('DeviceAlbumPickerModal: Pagination & Large-Photo Preview', () => {
         />
       );
 
-      const loadMoreBtn = await screen.findByRole('button', { name: /加载更多（已显示 60 \/ 共 105 张）/ });
-      fireEvent.click(loadMoreBtn);
+      await screen.findByText(/手机相册 · 共 345 张/);
+      expect(screen.queryByRole('button', { name: /加载更多/ })).toBeNull();
+      expect(listSpy).toHaveBeenNthCalledWith(1, {
+        limit: 300,
+        offset: 0,
+        bucketName: '',
+        includeThumbnails: false,
+      });
+      await waitFor(() => {
+        expect(thumbSpy).toHaveBeenCalled();
+      });
+
+      const scrollBody = container.querySelector('.modal-scroll-body') as HTMLElement;
+      fireEvent.scroll(scrollBody);
 
       await waitFor(() => {
-        expect(screen.getByText('已显示全部 105 张照片')).toBeTruthy();
+        expect(listSpy).toHaveBeenNthCalledWith(2, {
+          limit: 300,
+          offset: 300,
+          bucketName: '',
+          includeThumbnails: false,
+        });
       });
-      expect(listSpy).toHaveBeenNthCalledWith(2, { limit: 60, offset: 60, bucketName: '' });
+
+      const javaSrc = fs.readFileSync(
+        path.resolve('android/app/src/main/java/com/luminafolio/gallery/LuminaMediaPlugin.java'),
+        'utf8'
+      );
+      expect(javaSrc).toContain('Executors.newFixedThreadPool(4)');
+      expect(javaSrc).toContain('public void loadDeviceThumbnails');
+      expect(javaSrc).toContain('picker_thumbs');
     } finally {
       permSpy.mockRestore();
       listSpy.mockRestore();
+      thumbSpy.mockRestore();
     }
   });
 });
