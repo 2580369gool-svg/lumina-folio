@@ -107,12 +107,13 @@ describe('Batch 3: Dock 5-item layout, ImportActionSheet & PermissionGuideModal'
   it('renders symmetrical 5-item dock without Watermark Studio or standalone camera button', () => {
     const onOpenImportMenu = vi.fn();
     const onOpenSpectrum = vi.fn();
+    const onOpenViewfinder = vi.fn();
     render(
       <FloatingDock
         activeSection="gallery"
         hasPhotos={true}
         onGoGallery={vi.fn()}
-        onOpenBlindBox={vi.fn()}
+        onOpenViewfinder={onOpenViewfinder}
         onOpenImportMenu={onOpenImportMenu}
         onOpenSpectrum={onOpenSpectrum}
         onOpenSettings={vi.fn()}
@@ -120,13 +121,16 @@ describe('Batch 3: Dock 5-item layout, ImportActionSheet & PermissionGuideModal'
     );
 
     expect(screen.getByText('展厅')).toBeTruthy();
-    expect(screen.getByText('拾光抽卡')).toBeTruthy();
+    expect(screen.getByText('取景印相')).toBeTruthy();
     expect(screen.getByText('入馆')).toBeTruthy();
     expect(screen.getByText('光影色谱')).toBeTruthy();
     expect(screen.getByText('设置')).toBeTruthy();
+    expect(screen.queryByText('拾光抽卡')).toBeNull();
     expect(screen.queryByText('水印工坊')).toBeNull();
     expect(screen.queryByLabelText('调用相机拍摄')).toBeNull();
 
+    fireEvent.click(screen.getByText('取景印相'));
+    expect(onOpenViewfinder).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByLabelText('入馆菜单'));
     expect(onOpenImportMenu).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByText('光影色谱'));

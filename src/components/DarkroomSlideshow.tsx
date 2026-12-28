@@ -117,7 +117,7 @@ export function DarkroomSlideshow({
       onClick={() => setHudVisible((v) => !v)}
       role="presentation"
     >
-      <AmbientBackdrop palette={current.palette} intensity={0.95} />
+      <AmbientBackdrop local palette={current.palette} intensity={0.95} />
 
       {/* Top Glass Effect Switcher HUD */}
       <div

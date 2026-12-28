@@ -1,7 +1,6 @@
 import 'fake-indexeddb/auto';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { BlindBoxModal } from '../src/components/BlindBoxModal';
 import { DarkroomSlideshow } from '../src/components/DarkroomSlideshow';
 import { GalleryViews } from '../src/components/GalleryViews';
 import { resetScrollLockForTests } from '../src/state/scroll-lock';
@@ -46,7 +45,7 @@ const samplePhotos: PhotoItem[] = [1, 2, 3].map((n) => ({
   },
 }));
 
-describe('v2 Gallery Views, Deck3D Background Blur, 4-Style Slideshow & 5-Card Fan BlindBox', () => {
+describe('v2 Gallery Views, Deck3D Background Blur & 4-Style Slideshow', () => {
   it('applies blur filter to background cards in deck3d while keeping front hero card sharp (filter: none)', () => {
     const { container } = render(
       <GalleryViews
@@ -88,21 +87,5 @@ describe('v2 Gallery Views, Deck3D Background Blur, 4-Style Slideshow & 5-Card F
     expect(screen.getByText('胶片横移')).toBeTruthy();
     expect(screen.getByText('立体翻页')).toBeTruthy();
     fireEvent.click(screen.getByText('柔和叠化'));
-  });
-
-  it('renders fanned shuffle deck in BlindBoxModal and reveals time-memory badge on draw', () => {
-    const { container } = render(
-      <BlindBoxModal
-        open={true}
-        photos={samplePhotos}
-        thumbUrls={{ p1: 'blob:1', p2: 'blob:2', p3: 'blob:3' }}
-        onClose={() => undefined}
-        onInspectInViewer={() => undefined}
-      />
-    );
-    const fanCards = container.querySelectorAll('.fan-deck-card');
-    expect(fanCards.length).toBeGreaterThanOrEqual(3);
-    fireEvent.click(fanCards[0]);
-    expect(screen.getByText(/重新洗牌/)).toBeTruthy();
   });
 });

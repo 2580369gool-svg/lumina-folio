@@ -82,6 +82,13 @@ export interface DownloadAndInstallResult {
   usedUrl?: string;
 }
 
+export interface SavePosterResult {
+  saved: boolean;
+  uri?: string;
+  displayName?: string;
+  relativePath?: string;
+}
+
 interface LuminaMediaNativePlugin {
   getPermissionsStatus(): Promise<LuminaPermissionsStatus>;
   requestAppPermissions(options: { scope: 'all' | 'photos' | 'camera' }): Promise<LuminaPermissionsStatus>;
@@ -130,6 +137,10 @@ interface LuminaMediaNativePlugin {
   }): Promise<DownloadAndInstallResult>;
   cancelUpdateDownload(): Promise<{ cancelled: boolean }>;
   openExternalUrl(options: { url: string }): Promise<{ opened: boolean }>;
+  savePosterToGallery(options: {
+    fileName: string;
+    base64Data: string;
+  }): Promise<SavePosterResult>;
   addListener(
     eventName: 'updateDownloadProgress',
     listenerFunc: (progress: UpdateDownloadProgress) => void
@@ -293,12 +304,12 @@ export const luminaMediaBridge = {
 
   async getAppVersion(): Promise<AppVersionInfo> {
     if (!this.isNativeAvailable()) {
-      return { versionName: '2.0.3', versionCode: 8 };
+      return { versionName: '2.1.0', versionCode: 9 };
     }
     try {
       return await NativePlugin.getAppVersion();
     } catch {
-      return { versionName: '2.0.3', versionCode: 8 };
+      return { versionName: '2.1.0', versionCode: 9 };
     }
   },
 
@@ -372,5 +383,42 @@ export const luminaMediaBridge = {
       }
       return false;
     }
+  },
+
+  async savePosterToGallery(fileName: string, jpegBlob: Blob): Promise<SavePosterResult> {
+    const safeName = (fileName || `LuminaFolio_${Date.now()}.jpg`).replace(/[^a-zA-Z0-9._-]/g, '_');
+    if (!this.isNativeAvailable()) {
+      if (typeof document !== 'undefined' && typeof URL !== 'undefined') {
+        const objectUrl = URL.createObjectURL(jpegBlob);
+        try {
+          const a = document.createElement('a');
+          a.href = objectUrl;
+          a.download = safeName;
+          a.style.display = 'none';
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+        } finally {
+          setTimeout(() => URL.revokeObjectURL(objectUrl), 1500);
+        }
+      }
+      return { saved: true, displayName: safeName, relativePath: 'Downloads' };
+    }
+
+    const base64Data = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        const raw = typeof reader.result === 'string' ? reader.result : '';
+        const comma = raw.indexOf(',');
+        resolve(comma >= 0 ? raw.slice(comma + 1) : raw);
+      };
+      reader.onerror = () => reject(new Error('编码导出海报失败'));
+      reader.readAsDataURL(jpegBlob);
+    });
+
+    return NativePlugin.savePosterToGallery({
+      fileName: safeName,
+      base64Data,
+    });
   },
 };

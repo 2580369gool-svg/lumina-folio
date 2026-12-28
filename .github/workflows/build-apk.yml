@@ -72,7 +72,7 @@ jobs:
             echo "::error::No APK found in release output!"
             exit 1
           fi
-          OUT_APK="流光影集_OPPO_FindX9Pro_v2.0.3.apk"
+          OUT_APK="流光影集_OPPO_FindX9Pro_v2.1.0.apk"
           cp "$RAW_APK" "$OUT_APK"
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name "apksigner" | sort -V | tail -n 1)
           "$APKSIGNER" verify --verbose "$OUT_APK"
@@ -86,20 +86,19 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: lumina-folio-release-apk
-          path: 流光影集_OPPO_FindX9Pro_v2.0.3.apk
+          path: 流光影集_OPPO_FindX9Pro_v2.1.0.apk
           if-no-files-found: error
 
       - name: Publish latest APK to GitHub Release
         if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.0.3
-          name: "流光影集 Lumina Folio v2.0.3 (国内多源更新与 120Hz 流畅升级)"
+          tag_name: v2.1.0
+          name: "流光影集 Lumina Folio v2.1.0 (全新取景印相与 120Hz 背景过渡修复)"
           body: |
-            ### 流光影集 v2.0.3 更新说明
-            - **国内网络自动更新加速与多源降级**：抽离集中式更新源配置，支持多个加速节点顺序降级与 GitHub 官方兜底；优化原生 8 秒连接 / 40 秒读取超时与 301-308 跨域重定向，下载后校验 APK 大小与 ZIP/APK 魔数，全部节点失败时提供重试、浏览器下载与复制链接兜底。
-            - **深浅模式真 120Hz 丝滑渐变切换**：改用纯 GPU 合成层柔边圆波扩散并延后磁盘写入，彻底解决 Android WebView 切换深浅外观掉帧卡顿。
-            - **光影色谱多色系复用与自动置顶**：支持单张多色照片同时归入多个显著色系（如兼具红与绿的作品同时出现在「红暖」与「绿翠」）；从展厅切换到光影色谱或切换色系时自动回到顶部首行。
-            - **全局 120Hz 流畅度提升**：瀑布流、色谱墙与底片墙启用视口外渲染隔离（`content-visibility`），3D 堆叠画册滑动零 React 重渲染，大馆藏滑动更跟手。
-          files: 流光影集_OPPO_FindX9Pro_v2.0.3.apk
+            ### 流光影集 v2.1.0 更新说明
+            - **全新「取景印相」机背取景框海报工坊**：正式移除「拾光抽卡」，在底栏与单图大图工具栏提供双入口；内置 6 台精选透明机背素材（Canon EOS R6 Mark III / FUJIFILM X-T6 / Hasselblad X2D II 100C / Nikon Z8 / Ricoh GR IIIx / DJI Osmo Pocket 3），支持 EXIF 自动匹配器材与随机切换。
+            - **4 层 Canvas 2D 实时合成与高清无损导出**：支持原图 / 4:5 / 3:4 / 1:1 比例切换、100%～200% 缩放与手势拖拽裁切；上半部支持 96×96 低显存离屏柔焦虚化或 6 组艺术纸色 + 照片 5 主色纯色背景；交互阶段仅绘制缩略图确保 120Hz 流畅，点击导出按需流式读取原图（兼容老馆藏与引用模式）直存系统相册 `Pictures/LuminaFolio`。
+            - **大图与放映厅环境光过渡彻底修复**：将环境背景升级为永久挂载的固定双槽位（Slot 0/1）实色不透明乒乓轮换（350ms 纯 GPU 淡入，零 React 重渲染），根治深浅双主题下左右切图背景“跳动两下”的问题。
+          files: 流光影集_OPPO_FindX9Pro_v2.1.0.apk
           make_latest: true

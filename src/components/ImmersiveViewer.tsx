@@ -4,6 +4,7 @@ import {
   AlignLeft,
   AlignRight,
   Bold,
+  Camera,
   ChevronLeft,
   Edit3,
   FolderHeart,
@@ -67,6 +68,7 @@ interface ImmersiveViewerProps {
   onDeletePhoto: (photoId: string) => Promise<void>;
   onCopyColorHex?: (hex: string) => void;
   onExploreSimilarColor?: (family: ColorFamily) => void;
+  onOpenInViewfinder?: (photo: PhotoItem) => void;
   onRelinkOriginal?: (photo: PhotoItem) => void;
   onLockAsLocalCopy?: (photo: PhotoItem) => Promise<boolean>;
 }
@@ -86,6 +88,7 @@ export function ImmersiveViewer({
   onDeletePhoto,
   onCopyColorHex,
   onExploreSimilarColor,
+  onOpenInViewfinder,
   onRelinkOriginal,
   onLockAsLocalCopy,
 }: ImmersiveViewerProps) {
@@ -1221,6 +1224,19 @@ export function ImmersiveViewer({
             >
               <FolderHeart size={12} /> 影集
             </button>
+
+            {onOpenInViewfinder && (
+              <button
+                type="button"
+                className="lg-pill"
+                onClick={() => {
+                  void triggerLightHaptic();
+                  onOpenInViewfinder(displayPhoto);
+                }}
+              >
+                <Camera size={12} /> 取景印相
+              </button>
+            )}
 
             <button
               type="button"

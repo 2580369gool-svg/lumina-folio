@@ -1,0 +1,71 @@
+# 流光影集 (Lumina Folio) 开发日志与避坑经验
+
+> 按日期倒序记录核心功能落地、涉及文件与真机实测验证过的避坑经验。每次功能迭代或 Bug 修复经用户确认后，须同步追加本文件。
+
+---
+
+## 已验证避坑经验（高频踩坑红线）
+
+1. **深浅主题切换（120Hz Android WebView）**
+   - **禁止**使用 `document.startViewTransition` + `clip-path: circle()`（3.0x 分辨率截图与逐帧裁切会让 120Hz 跌至 15–25fps）。
+   - **禁止**在 `document.body` 上铺全屏顶层遮罩层（`z-index: 95`），否则切换瞬间会压暗或泛白展厅照片。
+   - **禁止**对带 `backdrop-filter` / `box-shadow` 的顶栏、底栏、玻璃胶囊做 `background-color / color / border-color / box-shadow` CSS 过渡（既逐帧重算毛玻璃掉帧，又在 50% 插值时出现模糊脏灰）。
+   - **正确做法**：最底层（`z-index: 0`）放静态 `.ambient-theme-dark` + 独立合成层 `.ambient-theme-light`（`transform: translateZ(0)`）仅做 280ms 纯 GPU `opacity` 呼吸过渡；文字/边框/玻璃壳层瞬切；`StatusBar` 延至下一 `requestAnimationFrame` 异步同步；设置持久化防抖延后，且 `updateSettings` 仅替换 `settings` 保持 `photos`/`albums` 引用不变，搭配 `App.tsx` `useCallback` 稳定回调确保 152+ 张照片 0 次 React 重渲染。
+2. **原生相册缩略图与大图传输（零 Base64 铁律）**
+   - **禁止**把大图或批量缩略图转成 Base64 经 Capacitor JSON Bridge 传给 JS（导致 OOM、主线程反序列化卡死与慢加载）。
+   - **正确做法**：原图与缩略图由 `LuminaMediaPlugin.java` 写入应用缓存目录（4 线程并发 + 原子写 + LRU 上限淘汰），返回 `file://` URI 后由 `Capacitor.convertFileSrc` 零拷贝直出。
+3. **实况照片 `<video>` 播放与竞态防护**
+   - WebView 默认会给空帧或无控制属性的视频画播放图标：必须不传 `controls` 和 `poster`，补齐 `playsInline`、`webkit-playsinline="true"`、`disablePictureInPicture`、`controlsList="nodownload noplaybackrate nofullscreen"`，并在 CSS 中隐藏所有 `video::-webkit-media-controls*`。
+   - 切图与后台恢复必须保留 `activePhotoIdRef` 竞态拦截与 `visibilitychange` 自动暂停，播完/关页及时释放临时缓存与 `revokeObjectURL`。
+4. **滚动锁定、吸顶栏与 CSS `contain` 边界**
+   - `useScrollLock` 只能锁 `document.documentElement.style.overflow = 'hidden'`，**绝不锁 `document.body`**，否则 `GalleryHeader` 的 `position: sticky` 会错位跳出。
+   - `#root` 必须保持 `overflow: visible`；`.deck-stage` **严禁**添加 `contain: paint`（会裁切 3D 透视叠化卡片）；列表网格子项（`.masonry-card` / `.spectrum-cell` / `.contact-cell`）启用 `contain: layout style paint` + `content-visibility: auto`，网格父容器仅加 `contain: layout style`。
+5. **大图 Hero 过渡与圆角一致性**
+   - 避免额外克隆替身层导致缩放结束瞬间闪跳；改用单轨 GPU FLIP 矩阵、统一 14px 圆角与反向圆角补偿，开闭期间立刻隐藏相邻轨道。
+6. **国内网络应用内 OTA 更新**
+   - 公共 GitHub 镜像节点易失效、限速滴水或返回 HTML 错误页，且部分 CDN 返回分块流（`Content-Length == -1`）会导致进度锁死。
+   - **正确做法**：下载前并发对候选源发起 `Range: bytes=0-65535` 探测并校验前 4 字节 ZIP/APK 魔数 `50 4B 03 04` 按速度排序；透传 `expectedSize` 兜底总大小；每 250ms 定时推送已下字节与实时网速；拉流满 5 秒均速 `< 80 KB/s` 自动熔断换源；写盘完成后再次校验 `> 1MB` + 魔数；支持中途取消与跳转系统浏览器。
+7. **Android Java 原生插件与 CI 编译细节**
+   - `MainActivity.java` 中 `registerPlugin(LuminaMediaPlugin.class)` 必须在 `super.onCreate()` 之前。
+   - Java lambda 捕获局部变量须为 effectively final；Capacitor `PluginCall` 读取大整数使用 `getDouble` 转换以兼容全版本；`ExifInterface` 优先使用标准兼容标签字符串；`styles.xml` 关闭 `android:forceDarkAllowed` 防止 ColorOS 强制反色破坏浅色玻璃质感。
+8. **大图切图环境光背景过渡（杜绝“跳动两下”）**
+   - **禁止**把半透明径向渐变直接叠在旧半透明层上淡入，再于动画结束时通过 `setTimeout` 把 `overlay` 搬回 `base` 并卸载上层（半透明叠加导致色浓翻倍，结束卸载旧层导致亮度瞬间跌落形成“第二下猛跳”；单层 `rAF` 也容易在 WebView 合并首帧造成“第一下瞬跳”）。
+   - **正确做法**：永久挂载固定双槽位（`Slot 0 / Slot 1`）并用 Direct-DOM ref 乒乓轮换（双层 `rAF` 锁定 `opacity: 0` 首帧后做 `350ms cubic-bezier(0.22, 1, 0.36, 1)` 纯 GPU 过渡，结束后绝不搬运或卸载）；`local` 大图/放映模式下槽位自带不透明主题底色 `var(--bg-obsidian)` 实现精确线性覆盖，首页展厅模式则双槽位同步交叉淡入淡出以保留底层 `.ambient-theme-light` 的 280ms 主题呼吸。
+
+---
+
+## 变更日志（按日期倒序）
+
+### 2026-12-28（大图环境背景双槽位乒乓零跳变修复）
+- **修复深浅双主题大图左右切图时背景“跳动两下”Bug**
+  - **改动**：重构 `AmbientBackdrop.tsx` 为固定双槽位（`Slot 0 / Slot 1`）Direct-DOM 乒乓轮换，移除结束搬运与卸载逻辑、升级为双层 `rAF` 防止首帧合并、`local` 模式槽位携带不透明 `var(--bg-obsidian)` 底色消除半透明叠加跌落，快速连续切图时取消旧调度并原地重定向顶层淡入槽位保住底层不透明槽位；`DarkroomSlideshow` 补充 `local` 属性；新增回归单测覆盖双槽位持久挂载、零搬运与连续快切。
+  - **涉及文件**：`src/components/AmbientBackdrop.tsx`、`src/styles/components.css`、`src/components/DarkroomSlideshow.tsx`、`tests/v2-system-ux.test.tsx`。
+
+### 2026-12-26（`v2.0.3` / `versionCode 8` 持续精修）
+- **`a21da11` 应用内更新提速、并发测速优选与防卡 2% 改造**
+  - **改动**：清理失效代理节点，升级为实测高速节点池（`gh-proxy.org` / `edgeone.gh-proxy.com` / `hk.gh-proxy.com` / `gh-proxy.com` / `cdn.gh-proxy.com` + 官方直连）；原生层新增并发首包测速选优（`Range` + `50 4B 03 04` 魔数校验）、`expectedSize` 总量兜底、250ms 定时推送进度与网速、5 秒 `< 80 KB/s` 低速自动换源、`cancelUpdateDownload` 中途取消；弹窗实时显示已下 MB / 网速并支持取消或改用浏览器下载。
+  - **涉及文件**：`src/state/update-sources.ts`、`android/.../LuminaMediaPlugin.java`、`src/native/lumina-media.ts`、`src/components/AppUpdateModal.tsx`、`src/App.tsx`、`tests/batch1-fixes.test.tsx`。
+- **`381bbab` 纯 GPU 双底层深浅主题呼吸切换 & 152+ 馆藏零重渲染**
+  - **改动**：移除全部会触发 CPU/毛玻璃重绘及脏灰中间态的壳层 CSS 过渡与顶层遮罩；在 `.ambient-root` 最底层放置 `.ambient-theme-dark` + `.ambient-theme-light` 双合成层（280ms 纯 GPU `opacity` 过渡）；`use-library-store.ts` 的 `updateSettings` 仅替换 `settings` 保持 `photos`/`albums` 原引用；`App.tsx` 稳定化 7 个列表回调使 `React.memo` 生效；`StatusBar` 同步延至下一 `rAF`；网格父容器补充 `contain: layout style`。
+  - **涉及文件**：`src/components/AmbientBackdrop.tsx`、`src/state/theme-manager.ts`、`src/state/use-library-store.ts`、`src/App.tsx`、`src/styles/liquid-glass.css`、`src/styles/components.css`、`tests/v2-system-ux.test.tsx`。
+- **`6f264b8` / `a6b7610` 光影色谱回归 v2.0.2 单主色归类 & 保留原切页手感**
+  - **改动**：移除多色系重复归类逻辑，恢复每幅作品归属唯一主色系（保留切页/切色系自动置顶）；回退尝试性的底栏左右切卡残影，保持原生简洁切页。
+  - **涉及文件**：`src/media/palette-extractor.ts`、`src/components/SpectrumWallView.tsx`、`src/App.tsx`、`src/components/BlindBoxModal.tsx`、`src/components/SettingsBackupModal.tsx`。
+- **`4c32084` 全相册选图器原生级秒开（去「加载更多」按钮）**
+  - **改动**：`LuminaMediaPlugin.java` 新增 4 线程 `thumbPool` 与 `loadDeviceThumbnails`，180×180 JPEG 原子写入 `cacheDir/picker_thumbs/` 缓存（上限 1500 张）并以 `file://` 零 Base64 直出；`listDevicePhotos` 支持 300 条/批纯元数据极速返回；前端删除「加载更多」按钮，改用 `IntersectionObserver`（650px 预加载）+ 触底 1400px 自动静默分页。
+  - **涉及文件**：`android/.../LuminaMediaPlugin.java`、`src/native/lumina-media.ts`、`src/components/DeviceAlbumPickerModal.tsx`、`src/styles/components.css`、`tests/batch1-fixes.test.tsx`。
+- **`c1d5206` / `f54d878` 多源降级更新框架、列表流畅度与 `v2.0.3` 升级**
+  - **改动**：抽离 `update-sources.ts` 多源降级配置、APK `> 1MB` + 魔数校验与 3 项超时兜底操作；长列表卡片启用 `content-visibility: auto` + `contain: layout style paint`，3D 堆叠拖动改纯 Direct-DOM ref；版本号升至 `v2.0.3`（`versionCode 8`）。
+
+### 2026-12-25（`v2.0.1` → `v2.0.2` 深度重构与真机精修）
+- **`73bb05e` / `fae6430` 极简精修与 `v2.0.2` 发版（`versionCode 7`）**
+  - **改动**：删除图片放大缩小手势（单击瞬间显隐顶底栏）；彻底移除足迹地图模块与 `leaflet` 依赖（保留老馆藏 WGS-84 兼容）；自动清洗轻量入馆截图/下载图的底部文件名；精简设置页；全相册选图器新增点击缩略图全屏预看高清大图；更新弹窗结构化排版 Markdown 更新说明。
+  - **涉及文件**：`src/components/ImmersiveViewer.tsx`、`src/state/viewer-gesture-machine.ts`、`src/storage/library-repo.ts`、`src/components/SettingsBackupModal.tsx`、`src/components/DeviceAlbumPickerModal.tsx`、`src/components/AppUpdateModal.tsx`、`src/components/GalleryHeader.tsx`。
+- **`e10e846` ~ `c3e08b1` 大图 FLIP、实况布局、放映厅与相册无限分页精修**
+  - **改动**：单轨零跳动 GPU FLIP + 统一 14px 圆角防回缩；`useScrollLock` 仅锁 `html` 保住吸顶栏；实况/声音按键内嵌底部 EXIF 参数卡右侧，EXIF 锁定为焦段/光圈/快门/ISO 统一卡片高度；放映厅居中自适应与按键防遮挡；相册分页支持全量读取突破 90 张上限。
+- **`224df0b` / `d60f3cc` / `01734b2` 轻量化存储、光影色谱、底栏重组与 `v2.0.1` 发版（`versionCode 6`）**
+  - **改动**：新导入与相机直拍切至 `uri_ref` 轻量相册引用模式（100% 兼容 116 幅老 `local_copy` 馆藏）并支持原图缺失重关联与私密锁存；安全移除「水印工坊」与「本地 ZIP 备份/换机迁移」（删除 `fflate`）；底栏重组为对称 5 项并合并「+ 入馆 / 相机」；新增「光影色谱」彩虹墙与 3D 背面 5 色卡；屏蔽实况 `<video>` 默认控件；关闭 Android Force Dark、根部包裹 `ErrorBoundary`、切后台暂停实况与放映厅。
+
+### 2026-12-22（`v2.0.0` 基线成型）
+- **`8df284c` / `5e88067` `v2.0.0` 核心交互与双主题基线**
+  - **改动**：确立暗夜黑曜 / 晨雾冰晶液态玻璃双主题、120Hz Direct-DOM 查看器与 3D 正反面把玩、7 种排序、浏览自动隐藏顶底栏、4 风格暗房放映厅、5 卡扇形拾光抽卡、震动自定义与 ColorOS 边缘手势保护。

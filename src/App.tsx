@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlbumManagerModal } from './components/AlbumManagerModal';
 import { AmbientBackdrop } from './components/AmbientBackdrop';
 import { AppUpdateModal } from './components/AppUpdateModal';
-import { BlindBoxModal } from './components/BlindBoxModal';
 import { DarkroomSlideshow } from './components/DarkroomSlideshow';
 import { DeviceAlbumPickerModal } from './components/DeviceAlbumPickerModal';
 import { FloatingDock } from './components/FloatingDock';
@@ -13,6 +12,7 @@ import { ImportRitualOverlay } from './components/ImportRitualOverlay';
 import { ImportActionSheet, PermissionGuideModal } from './components/PermissionGuideModal';
 import { SettingsBackupModal } from './components/SettingsBackupModal';
 import { SpectrumWallView } from './components/SpectrumWallView';
+import { ViewfinderStudioModal } from './components/ViewfinderStudioModal';
 import type { buildPreviewAndPalette } from './media/exif-palette';
 import {
   loadPaletteCache,
@@ -55,7 +55,8 @@ export function App({ fsOverride, previewOverride }: AppProps) {
   );
   const [viewerPhotoId, setViewerPhotoId] = useState<string | null>(null);
   const [viewerOriginRect, setViewerOriginRect] = useState<HeroOriginRect | null>(null);
-  const [blindBoxOpen, setBlindBoxOpen] = useState(false);
+  const [viewfinderOpen, setViewfinderOpen] = useState(false);
+  const [viewfinderPhotoId, setViewfinderPhotoId] = useState<string | null>(null);
   const [slideshowOpen, setSlideshowOpen] = useState(false);
   const [albumModalOpen, setAlbumModalOpen] = useState(false);
   const [importSheetOpen, setImportSheetOpen] = useState(false);
@@ -572,28 +573,31 @@ export function App({ fsOverride, previewOverride }: AppProps) {
 
       <FloatingDock
         activeSection={
-          blindBoxOpen
-            ? 'blindbox'
+          viewfinderOpen
+            ? 'viewfinder'
             : settingsOpen
               ? 'settings'
               : spectrumOpen
                 ? 'spectrum'
                 : 'gallery'
         }
-        chromeHidden={activeViewerIndex >= 0 || chromeHidden}
+        chromeHidden={activeViewerIndex >= 0 || viewfinderOpen || chromeHidden}
         hasPhotos={store.snapshot.photos.length > 0}
         onGoGallery={() => {
           setSpectrumOpen(false);
           setActiveTab('gallery');
-          setBlindBoxOpen(false);
+          setViewfinderOpen(false);
           setSettingsOpen(false);
           setChromeHidden(false);
         }}
-        onOpenBlindBox={() => setBlindBoxOpen(true)}
+        onOpenViewfinder={() => {
+          setViewfinderPhotoId(store.visiblePhotos[0]?.id ?? store.snapshot.photos[0]?.id ?? null);
+          setViewfinderOpen(true);
+        }}
         onOpenImportMenu={() => setImportSheetOpen(true)}
         onOpenSpectrum={() => {
           setSpectrumOpen(true);
-          setBlindBoxOpen(false);
+          setViewfinderOpen(false);
           setSettingsOpen(false);
           setChromeHidden(false);
         }}
@@ -683,6 +687,12 @@ export function App({ fsOverride, previewOverride }: AppProps) {
             setSpectrumOpen(true);
             setChromeHidden(false);
           }}
+          onOpenInViewfinder={(target) => {
+            setViewerPhotoId(null);
+            setViewerOriginRect(null);
+            setViewfinderPhotoId(target.id);
+            setViewfinderOpen(true);
+          }}
           onRelinkOriginal={(target) => {
             if (luminaMediaBridge.isNativeAvailable()) {
               setRelinkPhotoId(target.id);
@@ -702,13 +712,16 @@ export function App({ fsOverride, previewOverride }: AppProps) {
         />
       )}
 
-      {/* BlindBox 5-Card Fan Shuffle Stage */}
-      <BlindBoxModal
-        open={blindBoxOpen}
+      {/* Viewfinder Poster Studio (机背取景印相) */}
+      <ViewfinderStudioModal
+        open={viewfinderOpen}
         photos={store.snapshot.photos}
+        initialPhotoId={viewfinderPhotoId}
         thumbUrls={store.thumbUrls}
-        onClose={() => setBlindBoxOpen(false)}
-        onInspectInViewer={(p) => openPhotoInViewer(p)}
+        palettes={palettes}
+        onLoadOriginalUrl={store.loadOriginalUrl}
+        onClose={() => setViewfinderOpen(false)}
+        onNotify={showNotice}
       />
 
       {/* 4-Effect Darkroom Slideshow */}

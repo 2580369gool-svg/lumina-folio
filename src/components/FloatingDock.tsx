@@ -1,12 +1,12 @@
-import { Dices, Images, Palette, Plus, Settings } from 'lucide-react';
+import { Camera, Images, Palette, Plus, Settings } from 'lucide-react';
 import { triggerLightHaptic } from '../media/haptics';
 
 interface FloatingDockProps {
-  activeSection: 'gallery' | 'blindbox' | 'spectrum' | 'settings';
+  activeSection: 'gallery' | 'viewfinder' | 'spectrum' | 'settings';
   chromeHidden?: boolean;
   hasPhotos: boolean;
   onGoGallery: () => void;
-  onOpenBlindBox: () => void;
+  onOpenViewfinder: () => void;
   onOpenImportMenu: () => void;
   onOpenSpectrum: () => void;
   onOpenSettings: () => void;
@@ -17,7 +17,7 @@ export function FloatingDock({
   chromeHidden = false,
   hasPhotos,
   onGoGallery,
-  onOpenBlindBox,
+  onOpenViewfinder,
   onOpenImportMenu,
   onOpenSpectrum,
   onOpenSettings,
@@ -38,15 +38,15 @@ export function FloatingDock({
 
       <button
         type="button"
-        className={`dock-btn ${activeSection === 'blindbox' ? 'active' : ''}`}
+        className={`dock-btn ${activeSection === 'viewfinder' ? 'active' : ''}`}
         onClick={() => {
           void triggerLightHaptic();
-          if (hasPhotos) onOpenBlindBox();
+          if (hasPhotos) onOpenViewfinder();
           else onOpenImportMenu();
         }}
       >
-        <Dices size={18} />
-        <span>拾光抽卡</span>
+        <Camera size={18} />
+        <span>取景印相</span>
       </button>
 
       <button

@@ -45,6 +45,7 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.text.SimpleDateFormat;
@@ -1821,6 +1822,94 @@ public class LuminaMediaPlugin extends Plugin {
                     call.reject("调起系统安装器失败: " + ex.getMessage());
                 }
             });
+        });
+    }
+
+    @PluginMethod
+    public void savePosterToGallery(PluginCall call) {
+        final String rawName = call.getString("fileName", "LuminaFolio_" + System.currentTimeMillis() + ".jpg");
+        final String base64Data = call.getString("base64Data", "");
+        if (base64Data == null || base64Data.isEmpty()) {
+            call.reject("缺少导出图像数据");
+            return;
+        }
+        final String safeName = rawName.replaceAll("[^a-zA-Z0-9._-]", "_");
+        final String finalName = safeName.toLowerCase(Locale.US).endsWith(".jpg") || safeName.toLowerCase(Locale.US).endsWith(".jpeg")
+            ? safeName
+            : safeName + ".jpg";
+
+        ioPool.execute(() -> {
+            Context ctx = getContext();
+            ContentResolver resolver = ctx.getContentResolver();
+            Uri insertedUri = null;
+            try {
+                byte[] jpegBytes = Base64.decode(base64Data, Base64.DEFAULT);
+                if (jpegBytes == null || jpegBytes.length == 0) {
+                    call.reject("图像解码为空");
+                    return;
+                }
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    ContentValues values = new ContentValues();
+                    values.put(MediaStore.Images.Media.DISPLAY_NAME, finalName);
+                    values.put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg");
+                    values.put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/LuminaFolio");
+                    values.put(MediaStore.Images.Media.IS_PENDING, 1);
+
+                    insertedUri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
+                    if (insertedUri == null) {
+                        call.reject("无法创建系统相册媒体条目");
+                        return;
+                    }
+                    try (OutputStream out = resolver.openOutputStream(insertedUri)) {
+                        if (out == null) {
+                            throw new Exception("无法打开相册输出流");
+                        }
+                        out.write(jpegBytes);
+                        out.flush();
+                    }
+
+                    ContentValues publish = new ContentValues();
+                    publish.put(MediaStore.Images.Media.IS_PENDING, 0);
+                    resolver.update(insertedUri, publish, null, null);
+
+                    JSObject res = new JSObject();
+                    res.put("saved", true);
+                    res.put("uri", insertedUri.toString());
+                    res.put("displayName", finalName);
+                    res.put("relativePath", "Pictures/LuminaFolio");
+                    call.resolve(res);
+                } else {
+                    File picturesDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES);
+                    File targetDir = new File(picturesDir, "LuminaFolio");
+                    if (!targetDir.exists()) {
+                        targetDir.mkdirs();
+                    }
+                    File outFile = new File(targetDir, finalName);
+                    try (FileOutputStream fos = new FileOutputStream(outFile)) {
+                        fos.write(jpegBytes);
+                        fos.flush();
+                    }
+                    Intent scanIntent = new Intent(Intent.ACTION_MEDIA_SCANNER_SCAN_FILE, Uri.fromFile(outFile));
+                    ctx.sendBroadcast(scanIntent);
+
+                    JSObject res = new JSObject();
+                    res.put("saved", true);
+                    res.put("uri", Uri.fromFile(outFile).toString());
+                    res.put("displayName", finalName);
+                    res.put("relativePath", "Pictures/LuminaFolio");
+                    call.resolve(res);
+                }
+            } catch (Exception ex) {
+                if (insertedUri != null) {
+                    try {
+                        resolver.delete(insertedUri, null, null);
+                    } catch (Exception ignored) {
+                        // Ignore cleanup error
+                    }
+                }
+                call.reject("写入系统相册失败: " + ex.getMessage());
+            }
         });
     }
 }
