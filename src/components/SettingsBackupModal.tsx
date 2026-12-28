@@ -40,7 +40,7 @@ export function SettingsBackupModal({
   open,
   snapshot,
   storageStats,
-  currentVersion = '2.1.0',
+  currentVersion = '2.1.1',
   checkingUpdate = false,
   onCheckUpdate,
   onClose,

@@ -98,24 +98,31 @@ describe('Viewfinder Poster Studio (取景印相)', () => {
     const layoutSquare = computePosterLayout(1440, 4000, 3000, device, '1:1');
     expect(layoutSquare.bottomH).toBe(1440);
 
-    const crop = computeCoverCropRect(4000, 3000, 1440, 1800, 1.5, 1, -1);
+    const crop = computeCoverCropRect(4000, 3000, 1440, 1800, 2.8, 1, -1);
     expect(crop.sx).toBeGreaterThanOrEqual(0);
     expect(crop.sy).toBeGreaterThanOrEqual(0);
     expect(crop.sx + crop.sw).toBeLessThanOrEqual(4000.01);
     expect(crop.sy + crop.sh).toBeLessThanOrEqual(3000.01);
+
+    // 90deg CCW portrait grip rotates landscape camera (1200x895) into portrait (h > w) and LCD into portrait (h > w)
+    const portraitLayout = computePosterLayout(1440, 3000, 4000, device, '4:5', 'portrait');
+    expect(portraitLayout.rotated90CCW).toBe(true);
+    expect(portraitLayout.deviceRect.h).toBeGreaterThan(portraitLayout.deviceRect.w);
+    expect(portraitLayout.screenRect.h).toBeGreaterThan(portraitLayout.screenRect.w);
   });
 
-  it('renders ViewfinderStudioModal with EXIF auto-match, 3 control tabs, 6 paper presets & 5 photo swatches', () => {
-    const photo = makePhoto('101', 'Nikon Corporation', 'NIKON Z 8');
-    render(
+  it('renders ViewfinderStudioModal with EXIF auto-match, tap-to-hide UI, 90deg portrait grip & large photo picker preview', () => {
+    const photo1 = makePhoto('101', 'Nikon Corporation', 'NIKON Z 8');
+    const photo2 = { ...makePhoto('102', 'FUJIFILM', 'X-T6'), width: 3000, height: 4000 };
+    const { container } = render(
       <ViewfinderStudioModal
         open={true}
-        photos={[photo]}
-        initialPhotoId={photo.id}
-        thumbUrls={{ [photo.id]: 'blob:thumb-101' }}
+        photos={[photo1, photo2]}
+        initialPhotoId={photo1.id}
+        thumbUrls={{ [photo1.id]: 'blob:thumb-101', [photo2.id]: 'blob:thumb-102' }}
         palettes={{
-          [photo.id]: {
-            photoId: photo.id,
+          [photo1.id]: {
+            photoId: photo1.id,
             swatches: ['#ef4444', '#f59e0b', '#22c55e', '#38bdf8', '#a855f7'],
             h: 10,
             s: 70,
@@ -131,10 +138,34 @@ describe('Viewfinder Poster Studio (取景印相)', () => {
 
     expect(getScrollLockCount()).toBe(1);
     expect(screen.getByText('Nikon Z8')).toBeTruthy();
-    expect(screen.getByText('EXIF 自动匹配')).toBeTruthy();
+    expect(screen.getByText('EXIF 匹配')).toBeTruthy();
 
-    // Switch to Device tab & test random device switch
+    // Tap canvas toggles immersive mode (hides surrounding chrome)
+    const canvas = screen.getByLabelText('取景印相实时预览画布');
+    fireEvent.pointerDown(canvas, { pointerId: 1, clientX: 180, clientY: 220 });
+    fireEvent.pointerUp(canvas, { pointerId: 1, clientX: 180, clientY: 220 });
+    expect(container.querySelector('.vf-root.is-immersive')).toBeTruthy();
+    fireEvent.pointerDown(canvas, { pointerId: 2, clientX: 180, clientY: 220 });
+    fireEvent.pointerUp(canvas, { pointerId: 2, clientX: 180, clientY: 220 });
+    expect(container.querySelector('.vf-root.is-immersive')).toBeNull();
+
+    // Step to portrait photo2 -> auto-matches FUJIFILM X-T6 & auto-rotates to 90deg portrait grip
+    fireEvent.click(screen.getByLabelText('下一张作品'));
+    expect(screen.getByText('FUJIFILM X-T6')).toBeTruthy();
+    expect(screen.getByText('竖握 90°')).toBeTruthy();
+
+    // Open 3-column photo picker & test large lightbox preview
+    fireEvent.click(screen.getByLabelText('打开馆藏作品列表'));
+    fireEvent.click(screen.getByLabelText('查看大图 NO.101'));
+    expect(screen.getByLabelText('选图大图预览')).toBeTruthy();
+    fireEvent.click(screen.getByText('选用这张'));
+    expect(screen.getByText('Nikon Z8')).toBeTruthy();
+
+    // Switch to Device tab & test orientation / screen fit / random switch
     fireEvent.click(screen.getByRole('tab', { name: /机身/ }));
+    expect(screen.getByText('屏内铺满')).toBeTruthy();
+    fireEvent.click(screen.getByText('屏内铺满'));
+    expect(screen.getByText('屏内完整')).toBeTruthy();
     expect(screen.getByText('随机一台')).toBeTruthy();
     fireEvent.click(screen.getByText('随机一台'));
 

@@ -2,6 +2,8 @@ import type { CameraDeviceSpec } from '../data/camera-devices';
 
 export type PosterAspectRatio = 'original' | '4:5' | '3:4' | '1:1';
 export type PosterBackgroundMode = 'blur' | 'solid';
+export type DeviceOrientation = 'landscape' | 'portrait';
+export type ScreenFitMode = 'cover' | 'contain';
 
 export interface PaperColorPreset {
   id: string;
@@ -27,11 +29,13 @@ export const ASPECT_RATIO_OPTIONS: Array<{ key: PosterAspectRatio; label: string
 
 export interface ViewfinderPosterState {
   aspectRatio: PosterAspectRatio;
-  zoom: number; // 1.0 .. 2.0
+  zoom: number; // 1.0 .. 3.0
   panX: number; // -1 .. 1 (fraction of available pan range)
   panY: number; // -1 .. 1 (fraction of available pan range)
   backgroundMode: PosterBackgroundMode;
   solidColor: string;
+  deviceOrientation: DeviceOrientation;
+  screenFit: ScreenFitMode;
 }
 
 export const DEFAULT_POSTER_STATE: ViewfinderPosterState = {
@@ -41,6 +45,8 @@ export const DEFAULT_POSTER_STATE: ViewfinderPosterState = {
   panY: 0,
   backgroundMode: 'blur',
   solidColor: PAPER_COLOR_PRESETS[0].hex,
+  deviceOrientation: 'landscape',
+  screenFit: 'cover',
 };
 
 export interface PosterLayoutGeometry {
@@ -49,6 +55,7 @@ export interface PosterLayoutGeometry {
   topH: number;
   bottomY: number;
   bottomH: number;
+  rotated90CCW: boolean;
   deviceRect: { x: number; y: number; w: number; h: number };
   screenRect: { x: number; y: number; w: number; h: number; r: number };
 }
@@ -63,6 +70,10 @@ export interface SourceCropRect {
 export function clamp(value: number, min: number, max: number): number {
   if (!Number.isFinite(value)) return min;
   return Math.max(min, Math.min(max, value));
+}
+
+export function isNativeVerticalDevice(device: CameraDeviceSpec): boolean {
+  return device.height > device.width * 1.3;
 }
 
 export function resolveBottomAspectRatio(
@@ -81,7 +92,6 @@ export function resolveBottomAspectRatio(
     default: {
       const safeW = Math.max(1, photoW || 4);
       const safeH = Math.max(1, photoH || 3);
-      // Guard extreme panoramas so poster stays aesthetically balanced on mobile screens
       return clamp(safeW / safeH, 0.56, 1.85);
     }
   }
@@ -89,35 +99,55 @@ export function resolveBottomAspectRatio(
 
 /**
  * Computes exact layout geometry shared by both live preview and HD export canvas.
+ * Supports 90deg CCW portrait grip rotation for landscape camera bodies so 3:2 / 4:3
+ * LCD screens naturally become 2:3 / 3:4 portrait viewfinders with zero WebP re-export.
  */
 export function computePosterLayout(
   canvasW: number,
   photoW: number,
   photoH: number,
   device: CameraDeviceSpec,
-  aspectRatio: PosterAspectRatio
+  aspectRatio: PosterAspectRatio,
+  deviceOrientation: DeviceOrientation = 'landscape'
 ): PosterLayoutGeometry {
   const bottomRatio = resolveBottomAspectRatio(aspectRatio, photoW, photoH);
   const bottomH = Math.round(canvasW / bottomRatio);
-  // Top hero stage height: generous room for both landscape cameras and tall Pocket 3
-  const isVerticalDevice = device.height > device.width * 1.3;
-  const topH = Math.round(canvasW * (isVerticalDevice ? 0.78 : 0.72));
+
+  const nativeVertical = isNativeVerticalDevice(device);
+  const rotated90CCW = !nativeVertical && deviceOrientation === 'portrait';
+
+  const effW = rotated90CCW ? device.height : device.width;
+  const effH = rotated90CCW ? device.width : device.height;
+
+  // Compact yet generous upper stage so preview fills mobile width better
+  const topRatio = nativeVertical ? 0.78 : rotated90CCW ? 0.84 : 0.68;
+  const topH = Math.round(canvasW * topRatio);
   const canvasH = topH + bottomH;
 
-  // Fit device inside top stage with balanced breathing room
-  const maxDevW = canvasW * (isVerticalDevice ? 0.34 : 0.76);
-  const maxDevH = topH * (isVerticalDevice ? 0.86 : 0.8);
-  const devScale = Math.min(maxDevW / Math.max(1, device.width), maxDevH / Math.max(1, device.height));
-  const devW = device.width * devScale;
-  const devH = device.height * devScale;
+  // Generous camera sizing for stronger visual presence & larger LCD screen
+  const maxDevW = canvasW * (nativeVertical ? 0.36 : rotated90CCW ? 0.72 : 0.84);
+  const maxDevH = topH * (nativeVertical ? 0.88 : rotated90CCW ? 0.88 : 0.85);
+  const devScale = Math.min(maxDevW / Math.max(1, effW), maxDevH / Math.max(1, effH));
+  const devW = effW * devScale;
+  const devH = effH * devScale;
   const devX = (canvasW - devW) * 0.5;
   const devY = (topH - devH) * 0.52;
 
   const sr = device.screenRect;
-  const screenX = devX + sr.x * devW;
-  const screenY = devY + sr.y * devH;
-  const screenW = sr.w * devW;
-  const screenH = sr.h * devH;
+  // Exact 90deg CCW transform: (u, v) -> (v, 1 - u)
+  const normScreen = rotated90CCW
+    ? {
+        x: sr.y,
+        y: 1 - (sr.x + sr.w),
+        w: sr.h,
+        h: sr.w,
+      }
+    : sr;
+
+  const screenX = devX + normScreen.x * devW;
+  const screenY = devY + normScreen.y * devH;
+  const screenW = normScreen.w * devW;
+  const screenH = normScreen.h * devH;
   const screenR = device.cornerRadiusRatio * Math.max(devW, devH);
 
   return {
@@ -126,13 +156,14 @@ export function computePosterLayout(
     topH,
     bottomY: topH,
     bottomH,
+    rotated90CCW,
     deviceRect: { x: devX, y: devY, w: devW, h: devH },
     screenRect: { x: screenX, y: screenY, w: screenW, h: screenH, r: screenR },
   };
 }
 
 /**
- * Computes cover-crop source rect for a target box given zoom (1..2) and normalized pan (-1..1).
+ * Computes cover-crop source rect for a target box given zoom (1..3) and normalized pan (-1..1).
  */
 export function computeCoverCropRect(
   srcW: number,
@@ -147,7 +178,7 @@ export function computeCoverCropRect(
   const safeSrcH = Math.max(1, srcH);
   const safeDestRatio = Math.max(0.05, destW / Math.max(1, destH));
   const srcRatio = safeSrcW / safeSrcH;
-  const safeZoom = clamp(zoom, 1, 2);
+  const safeZoom = clamp(zoom, 1, 3);
 
   let baseSw: number;
   let baseSh: number;
@@ -184,7 +215,6 @@ function boxBlurRgba(data: Uint8ClampedArray, w: number, h: number, radius: numb
   const temp = new Uint8ClampedArray(data.length);
   const win = radius * 2 + 1;
 
-  // Horizontal pass
   for (let y = 0; y < h; y += 1) {
     const rowOff = y * w * 4;
     let rSum = 0;
@@ -211,7 +241,6 @@ function boxBlurRgba(data: Uint8ClampedArray, w: number, h: number, radius: numb
     }
   }
 
-  // Vertical pass
   for (let x = 0; x < w; x += 1) {
     let rSum = 0;
     let gSum = 0;
@@ -256,7 +285,6 @@ export function buildBlurredTopCanvas(
 
   try {
     const imgData = ctx.getImageData(0, 0, size, size);
-    // 3 separable box-blur passes closely approximate a strong smooth Gaussian blur
     boxBlurRgba(imgData.data, size, size, 7);
     boxBlurRgba(imgData.data, size, size, 6);
     boxBlurRgba(imgData.data, size, size, 5);
@@ -303,8 +331,8 @@ export interface RenderPosterParams {
  * 4-Layer Viewfinder Poster Compositor:
  * 1. Upper backdrop (96x96 Gaussian-blurred photo + soft vignette OR solid paper/palette color)
  * 2. Lower primary photo (aspect ratio + zoom + pan cover crop)
- * 3. Camera LCD screen layer (synchronized crop inside screenRect + inner shadow + glass sheen)
- * 4. Camera backplate foreground layer (soft floor shadow + transparent WebP camera shell)
+ * 3. Camera LCD screen layer (cover or contain inside screenRect + inner shadow + glass sheen)
+ * 4. Camera backplate foreground layer (soft floor shadow + transparent WebP, supports 90deg CCW portrait grip)
  */
 export function renderViewfinderPoster({
   canvas,
@@ -317,7 +345,14 @@ export function renderViewfinderPoster({
 }: RenderPosterParams): PosterLayoutGeometry {
   const srcW = photoImg.naturalWidth || photoImg.width || 1200;
   const srcH = photoImg.naturalHeight || photoImg.height || 900;
-  const layout = computePosterLayout(canvasW, srcW, srcH, device, state.aspectRatio);
+  const layout = computePosterLayout(
+    canvasW,
+    srcW,
+    srcH,
+    device,
+    state.aspectRatio,
+    state.deviceOrientation
+  );
 
   if (canvas.width !== layout.canvasW || canvas.height !== layout.canvasH) {
     canvas.width = layout.canvasW;
@@ -341,7 +376,6 @@ export function renderViewfinderPoster({
   if (state.backgroundMode === 'blur') {
     const blurSrc = cachedBlurCanvas ?? buildBlurredTopCanvas(photoImg, srcW, srcH);
     if (blurSrc) {
-      // Slightly over-bleed blurred canvas so edge darkening never shows
       const pad = Math.round(layout.canvasW * 0.05);
       ctx.drawImage(blurSrc, -pad, -pad, layout.canvasW + pad * 2, layout.topH + pad * 2);
       if (!cachedBlurCanvas) {
@@ -353,26 +387,24 @@ export function renderViewfinderPoster({
       ctx.fillRect(0, 0, layout.canvasW, layout.topH);
     }
 
-    // Soft studio vignette for depth & crisp camera separation
     const cx = layout.canvasW * 0.5;
     const cy = layout.topH * 0.5;
     const grad = ctx.createRadialGradient(
       cx,
       cy,
-      Math.min(layout.canvasW, layout.topH) * 0.16,
+      Math.min(layout.canvasW, layout.topH) * 0.18,
       cx,
       cy,
-      Math.max(layout.canvasW, layout.topH) * 0.78
+      Math.max(layout.canvasW, layout.topH) * 0.8
     );
-    grad.addColorStop(0, 'rgba(8, 10, 16, 0.06)');
-    grad.addColorStop(0.65, 'rgba(8, 10, 16, 0.28)');
-    grad.addColorStop(1, 'rgba(5, 7, 12, 0.56)');
+    grad.addColorStop(0, 'rgba(8, 10, 16, 0.04)');
+    grad.addColorStop(0.65, 'rgba(8, 10, 16, 0.22)');
+    grad.addColorStop(1, 'rgba(5, 7, 12, 0.48)');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, layout.canvasW, layout.topH);
   } else {
     ctx.fillStyle = state.solidColor || PAPER_COLOR_PRESETS[0].hex;
     ctx.fillRect(0, 0, layout.canvasW, layout.topH);
-    // Subtle paper lighting sheen so matte backdrop feels tactile
     const paperGrad = ctx.createLinearGradient(0, 0, 0, layout.topH);
     paperGrad.addColorStop(0, 'rgba(255, 255, 255, 0.10)');
     paperGrad.addColorStop(0.55, 'rgba(255, 255, 255, 0)');
@@ -404,54 +436,69 @@ export function renderViewfinderPoster({
     layout.bottomH
   );
 
-  // Crisp hairline seam between upper stage and lower print
   ctx.fillStyle = state.backgroundMode === 'blur' ? 'rgba(255, 255, 255, 0.16)' : 'rgba(0, 0, 0, 0.08)';
   ctx.fillRect(0, layout.bottomY, layout.canvasW, Math.max(1, Math.round(layout.canvasW * 0.0014)));
 
   // ==================== LAYER 3: LCD SCREEN CONTENT ====================
   const { x: sx, y: sy, w: sw, h: sh, r: sr } = layout.screenRect;
-  // Micro-bleed (1.5px) ensures WebP cutout edge overlaps cleanly with zero sub-pixel seams
   const bleed = Math.max(1.2, layout.canvasW * 0.0016);
+  const bx = sx - bleed;
+  const by = sy - bleed;
+  const bw = sw + bleed * 2;
+  const bh = sh + bleed * 2;
 
   ctx.save();
-  traceRoundedRect(ctx, sx - bleed, sy - bleed, sw + bleed * 2, sh + bleed * 2, sr + bleed * 0.5);
+  traceRoundedRect(ctx, bx, by, bw, bh, sr + bleed * 0.5);
   ctx.clip();
 
-  // Synchronized crop from the exact active region shown in the lower print
-  const lcdCrop = computeCoverCropRect(
-    mainCrop.sw,
-    mainCrop.sh,
-    sw + bleed * 2,
-    sh + bleed * 2,
-    1,
-    0,
-    0
-  );
-  ctx.drawImage(
-    photoImg,
-    mainCrop.sx + lcdCrop.sx,
-    mainCrop.sy + lcdCrop.sy,
-    lcdCrop.sw,
-    lcdCrop.sh,
-    sx - bleed,
-    sy - bleed,
-    sw + bleed * 2,
-    sh + bleed * 2
-  );
+  if (state.screenFit === 'contain') {
+    // True camera playback look: deep matte OLED black pillars around full uncut composition
+    ctx.fillStyle = '#090b10';
+    ctx.fillRect(bx, by, bw, bh);
+    const scale = Math.min(sw / Math.max(1, mainCrop.sw), sh / Math.max(1, mainCrop.sh));
+    const drawW = mainCrop.sw * scale;
+    const drawH = mainCrop.sh * scale;
+    const drawX = sx + (sw - drawW) * 0.5;
+    const drawY = sy + (sh - drawH) * 0.5;
+    ctx.drawImage(
+      photoImg,
+      mainCrop.sx,
+      mainCrop.sy,
+      mainCrop.sw,
+      mainCrop.sh,
+      drawX,
+      drawY,
+      drawW,
+      drawH
+    );
+  } else {
+    const lcdCrop = computeCoverCropRect(mainCrop.sw, mainCrop.sh, bw, bh, 1, 0, 0);
+    ctx.drawImage(
+      photoImg,
+      mainCrop.sx + lcdCrop.sx,
+      mainCrop.sy + lcdCrop.sy,
+      lcdCrop.sw,
+      lcdCrop.sh,
+      bx,
+      by,
+      bw,
+      bh
+    );
+  }
 
   // Subtle recessed LCD inner shadow
   const insetDepth = Math.max(4, Math.min(sw, sh) * 0.045);
   const topShadow = ctx.createLinearGradient(sx, sy, sx, sy + insetDepth);
-  topShadow.addColorStop(0, 'rgba(0, 0, 0, 0.34)');
+  topShadow.addColorStop(0, 'rgba(0, 0, 0, 0.32)');
   topShadow.addColorStop(1, 'rgba(0, 0, 0, 0)');
   ctx.fillStyle = topShadow;
-  ctx.fillRect(sx - bleed, sy - bleed, sw + bleed * 2, insetDepth + bleed);
+  ctx.fillRect(bx, by, bw, insetDepth + bleed);
 
   const leftShadow = ctx.createLinearGradient(sx, sy, sx + insetDepth * 0.85, sy);
-  leftShadow.addColorStop(0, 'rgba(0, 0, 0, 0.22)');
+  leftShadow.addColorStop(0, 'rgba(0, 0, 0, 0.20)');
   leftShadow.addColorStop(1, 'rgba(0, 0, 0, 0)');
   ctx.fillStyle = leftShadow;
-  ctx.fillRect(sx - bleed, sy - bleed, insetDepth + bleed, sh + bleed * 2);
+  ctx.fillRect(bx, by, insetDepth + bleed, bh);
 
   // Soft diagonal optical glass sheen
   const sheen = ctx.createLinearGradient(sx, sy, sx + sw * 0.85, sy + sh * 0.9);
@@ -460,13 +507,12 @@ export function renderViewfinderPoster({
   sheen.addColorStop(0.45, 'rgba(255, 255, 255, 0)');
   sheen.addColorStop(1, 'rgba(255, 255, 255, 0.03)');
   ctx.fillStyle = sheen;
-  ctx.fillRect(sx - bleed, sy - bleed, sw + bleed * 2, sh + bleed * 2);
+  ctx.fillRect(bx, by, bw, bh);
   ctx.restore();
 
   // ==================== LAYER 4: CAMERA BACKPLATE FOREGROUND ====================
   const { x: dx, y: dy, w: dw, h: dh } = layout.deviceRect;
 
-  // Soft grounded floor shadow beneath camera body (drawn beneath body, clipped to upper stage)
   ctx.save();
   ctx.beginPath();
   ctx.rect(0, 0, layout.canvasW, layout.topH);
@@ -493,7 +539,13 @@ export function renderViewfinderPoster({
     ctx.shadowBlur = Math.max(8, layout.canvasW * 0.022);
     ctx.shadowOffsetX = 0;
     ctx.shadowOffsetY = Math.max(4, layout.canvasW * 0.012);
-    ctx.drawImage(deviceImg, dx, dy, dw, dh);
+    if (layout.rotated90CCW) {
+      ctx.translate(dx + dw * 0.5, dy + dh * 0.5);
+      ctx.rotate(-Math.PI / 2);
+      ctx.drawImage(deviceImg, -dh * 0.5, -dw * 0.5, dh, dw);
+    } else {
+      ctx.drawImage(deviceImg, dx, dy, dw, dh);
+    }
     ctx.restore();
   }
 

@@ -2,11 +2,14 @@ import {
   Camera,
   Check,
   ChevronLeft,
+  ChevronRight,
   Crop,
   Download,
   Images,
   Layers,
+  Maximize2,
   RotateCcw,
+  RotateCw,
   Shuffle,
   Sparkles,
   X,
@@ -29,6 +32,7 @@ import {
   clamp,
   DEFAULT_POSTER_STATE,
   exportViewfinderPosterJpeg,
+  isNativeVerticalDevice,
   loadHtmlImage,
   PAPER_COLOR_PRESETS,
   releaseCanvasMemory,
@@ -71,7 +75,9 @@ export function ViewfinderStudioModal({
   const [exifMatched, setExifMatched] = useState(false);
   const [activeTab, setActiveTab] = useState<StudioTab>('compose');
   const [posterState, setPosterState] = useState<ViewfinderPosterState>(DEFAULT_POSTER_STATE);
+  const [chromeHidden, setChromeHidden] = useState(false);
   const [photoPickerOpen, setPhotoPickerOpen] = useState(false);
+  const [pickerPreviewId, setPickerPreviewId] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -82,37 +88,66 @@ export function ViewfinderStudioModal({
     canvas: null,
   });
   const rafDrawRef = useRef<number | null>(null);
-  const dragRef = useRef<{
-    pointerId: number;
+  const posterStateRef = useRef(posterState);
+  posterStateRef.current = posterState;
+
+  // Multi-touch pointer tracker supporting 1-finger tap (toggle chrome), 1-finger pan, and 2-finger pinch zoom
+  const pointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
+  const gestureRef = useRef<{
+    mode: 'idle' | 'single' | 'pinch';
     startX: number;
     startY: number;
     basePanX: number;
     basePanY: number;
     rectW: number;
     rectH: number;
-  } | null>(null);
+    moved: boolean;
+    hadPinch: boolean;
+    pinchStartDist: number;
+    pinchStartZoom: number;
+  }>({
+    mode: 'idle',
+    startX: 0,
+    startY: 0,
+    basePanX: 0,
+    basePanY: 0,
+    rectW: 320,
+    rectH: 480,
+    moved: false,
+    hadPinch: false,
+    pinchStartDist: 1,
+    pinchStartZoom: 1,
+  });
 
   useScrollLock(open);
-  useBackHandler(open && photoPickerOpen, () => setPhotoPickerOpen(false));
-  useBackHandler(open && !photoPickerOpen, () => {
+  useBackHandler(open && Boolean(pickerPreviewId), () => setPickerPreviewId(null));
+  useBackHandler(open && !pickerPreviewId && photoPickerOpen, () => setPhotoPickerOpen(false));
+  useBackHandler(open && !pickerPreviewId && !photoPickerOpen && chromeHidden, () =>
+    setChromeHidden(false)
+  );
+  useBackHandler(open && !pickerPreviewId && !photoPickerOpen && !chromeHidden, () => {
     if (!exporting) onClose();
   });
 
-  // Resolve current active photo safely even if photos list mutates
-  const currentPhoto = useMemo(() => {
-    if (photos.length === 0) return null;
+  const currentPhotoIndex = useMemo(() => {
+    if (photos.length === 0) return -1;
     if (selectedPhotoId) {
-      const found = photos.find((p) => p.id === selectedPhotoId);
-      if (found) return found;
+      const idx = photos.findIndex((p) => p.id === selectedPhotoId);
+      if (idx >= 0) return idx;
     }
     if (initialPhotoId) {
-      const found = photos.find((p) => p.id === initialPhotoId);
-      if (found) return found;
+      const idx = photos.findIndex((p) => p.id === initialPhotoId);
+      if (idx >= 0) return idx;
     }
-    return photos[0];
+    return 0;
   }, [photos, selectedPhotoId, initialPhotoId]);
 
+  const currentPhoto = currentPhotoIndex >= 0 ? photos[currentPhotoIndex] : null;
   const currentDevice = useMemo(() => getCameraDeviceById(deviceId), [deviceId]);
+  const nativeVerticalDevice = useMemo(
+    () => isNativeVerticalDevice(currentDevice),
+    [currentDevice]
+  );
 
   const photoSwatches = useMemo<string[]>(() => {
     if (!currentPhoto) return [];
@@ -120,12 +155,15 @@ export function ViewfinderStudioModal({
     return Array.from(new Set(entry.swatches.map((hex) => hex.toUpperCase()))).slice(0, 5);
   }, [currentPhoto, palettes]);
 
-  // Initialize selected photo when modal opens
+  // Initialize selected photo & UI state when modal opens
   useEffect(() => {
     if (!open) {
       setPhotoPickerOpen(false);
+      setPickerPreviewId(null);
+      setChromeHidden(false);
       return;
     }
+    setChromeHidden(false);
     if (initialPhotoId && photos.some((p) => p.id === initialPhotoId)) {
       setSelectedPhotoId(initialPhotoId);
     } else if (!selectedPhotoId && photos[0]) {
@@ -133,17 +171,23 @@ export function ViewfinderStudioModal({
     }
   }, [open, initialPhotoId, photos]);
 
-  // Auto-match camera body from EXIF & reset pan/zoom when switching photos
+  // Auto-match camera body from EXIF & auto-orient camera grip to match portrait vs landscape photos
   useEffect(() => {
     if (!open || !currentPhoto) return;
     const match = matchCameraDeviceByExif(currentPhoto.exif);
     setDeviceId(match.device.id);
     setExifMatched(match.matched);
+
+    const isPortraitPhoto = (currentPhoto.height || 0) > (currentPhoto.width || 0) * 1.05;
+    const targetOrientation =
+      !isNativeVerticalDevice(match.device) && isPortraitPhoto ? 'portrait' : 'landscape';
+
     setPosterState((prev) => ({
       ...prev,
       zoom: 1,
       panX: 0,
       panY: 0,
+      deviceOrientation: targetOrientation,
     }));
   }, [open, currentPhoto?.id]);
 
@@ -160,7 +204,9 @@ export function ViewfinderStudioModal({
       if (!canvas || !photoImg) return;
 
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const previewWidth = Math.round(Math.min(540, Math.max(320, (window.innerWidth || 360) * 0.82 * dpr)));
+      const previewWidth = Math.round(
+        Math.min(640, Math.max(360, (window.innerWidth || 360) * 0.94 * dpr))
+      );
       renderViewfinderPoster({
         canvas,
         canvasW: previewWidth,
@@ -173,7 +219,6 @@ export function ViewfinderStudioModal({
     });
   }, [currentDevice, posterState]);
 
-  // Load thumbnail for preview & compute tiny 96x96 blur cache once per photo
   const currentThumbUrl = currentPhoto ? thumbUrls[currentPhoto.id] || '' : '';
   useEffect(() => {
     if (!open || !currentThumbUrl) return;
@@ -186,7 +231,11 @@ export function ViewfinderStudioModal({
           releaseCanvasMemory(blurCacheRef.current.canvas);
           blurCacheRef.current = {
             src: currentThumbUrl,
-            canvas: buildBlurredTopCanvas(img, img.naturalWidth || img.width, img.naturalHeight || img.height),
+            canvas: buildBlurredTopCanvas(
+              img,
+              img.naturalWidth || img.width,
+              img.naturalHeight || img.height
+            ),
           };
         }
         schedulePreviewDraw();
@@ -198,7 +247,6 @@ export function ViewfinderStudioModal({
     };
   }, [open, currentThumbUrl, schedulePreviewDraw]);
 
-  // Load camera backplate WebP (cached in memory across switches)
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
@@ -220,19 +268,18 @@ export function ViewfinderStudioModal({
     };
   }, [open, currentDevice.imageSrc, schedulePreviewDraw]);
 
-  // Redraw immediately when state updates
   useEffect(() => {
     if (!open) return;
     schedulePreviewDraw();
   }, [open, posterState, currentDevice, schedulePreviewDraw]);
 
-  // Release temporary preview/blur canvases cleanly when closing
   useEffect(() => {
     if (open) return;
     if (rafDrawRef.current !== null) {
       cancelAnimationFrame(rafDrawRef.current);
       rafDrawRef.current = null;
     }
+    pointersRef.current.clear();
     releaseCanvasMemory(blurCacheRef.current.canvas);
     blurCacheRef.current = { src: '', canvas: null };
     releaseCanvasMemory(canvasRef.current);
@@ -244,52 +291,119 @@ export function ViewfinderStudioModal({
     sanitizeImportedTitle(currentPhoto.backNote.title, currentPhoto.fileName) ||
     currentPhoto.collectionNumber;
 
-  const handleStagePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (e.isPrimary === false) return;
-    const vw = typeof window !== 'undefined' ? window.innerWidth || 360 : 360;
-    if (isInColorOsEdgeGuard(e.clientX, vw)) return;
+  const stepPhoto = (delta: number) => {
+    if (photos.length <= 1) return;
+    void triggerLightHaptic();
+    const nextIdx = (currentPhotoIndex + delta + photos.length) % photos.length;
+    setSelectedPhotoId(photos[nextIdx].id);
+  };
 
-    const rect = e.currentTarget.getBoundingClientRect();
+  const handleCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const vw = typeof window !== 'undefined' ? window.innerWidth || 360 : 360;
+    if (pointersRef.current.size === 0 && isInColorOsEdgeGuard(e.clientX, vw)) return;
+
     try {
       e.currentTarget.setPointerCapture?.(e.pointerId);
     } catch {
       // Synthetic event fallback
     }
-    dragRef.current = {
-      pointerId: e.pointerId,
-      startX: e.clientX,
-      startY: e.clientY,
-      basePanX: posterState.panX,
-      basePanY: posterState.panY,
-      rectW: Math.max(120, rect.width),
-      rectH: Math.max(120, rect.height),
-    };
+
+    pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const rect = e.currentTarget.getBoundingClientRect();
+
+    if (pointersRef.current.size === 1) {
+      gestureRef.current = {
+        mode: 'single',
+        startX: e.clientX,
+        startY: e.clientY,
+        basePanX: posterStateRef.current.panX,
+        basePanY: posterStateRef.current.panY,
+        rectW: Math.max(120, rect.width),
+        rectH: Math.max(120, rect.height),
+        moved: false,
+        hadPinch: false,
+        pinchStartDist: 1,
+        pinchStartZoom: posterStateRef.current.zoom,
+      };
+    } else if (pointersRef.current.size === 2) {
+      const pts = Array.from(pointersRef.current.values());
+      const dist = Math.max(12, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y));
+      gestureRef.current.mode = 'pinch';
+      gestureRef.current.moved = true;
+      gestureRef.current.hadPinch = true;
+      gestureRef.current.pinchStartDist = dist;
+      gestureRef.current.pinchStartZoom = posterStateRef.current.zoom;
+    }
   };
 
-  const handleStagePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    const drag = dragRef.current;
-    if (!drag || drag.pointerId !== e.pointerId) return;
-    const dx = e.clientX - drag.startX;
-    const dy = e.clientY - drag.startY;
-    const sensitivity = 2.4;
-    const nextPanX = clamp(drag.basePanX + (dx / drag.rectW) * sensitivity, -1, 1);
-    const nextPanY = clamp(drag.basePanY + (dy / drag.rectH) * sensitivity, -1, 1);
-    setPosterState((prev) =>
-      prev.panX === nextPanX && prev.panY === nextPanY
-        ? prev
-        : { ...prev, panX: nextPanX, panY: nextPanY }
-    );
+  const handleCanvasPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!pointersRef.current.has(e.pointerId)) return;
+    pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const g = gestureRef.current;
+
+    if (pointersRef.current.size >= 2 && g.mode === 'pinch') {
+      const pts = Array.from(pointersRef.current.values());
+      const dist = Math.max(12, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y));
+      const ratio = dist / Math.max(12, g.pinchStartDist);
+      const nextZoom = clamp(Number((g.pinchStartZoom * ratio).toFixed(3)), 1, 3);
+      setPosterState((prev) => (prev.zoom === nextZoom ? prev : { ...prev, zoom: nextZoom }));
+      return;
+    }
+
+    if (pointersRef.current.size === 1 && g.mode === 'single') {
+      const dx = e.clientX - g.startX;
+      const dy = e.clientY - g.startY;
+      if (!g.moved && Math.hypot(dx, dy) < 6) {
+        return;
+      }
+      g.moved = true;
+      const sensitivity = 2.4;
+      const nextPanX = clamp(g.basePanX + (dx / g.rectW) * sensitivity, -1, 1);
+      const nextPanY = clamp(g.basePanY + (dy / g.rectH) * sensitivity, -1, 1);
+      setPosterState((prev) =>
+        prev.panX === nextPanX && prev.panY === nextPanY
+          ? prev
+          : { ...prev, panX: nextPanX, panY: nextPanY }
+      );
+    }
   };
 
-  const handleStagePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!dragRef.current || dragRef.current.pointerId !== e.pointerId) return;
-    dragRef.current = null;
+  const handleCanvasPointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const hadPointer = pointersRef.current.delete(e.pointerId);
     try {
       if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
         e.currentTarget.releasePointerCapture(e.pointerId);
       }
     } catch {
       // Synthetic event fallback
+    }
+    if (!hadPointer) return;
+
+    const g = gestureRef.current;
+    if (pointersRef.current.size === 0) {
+      const isCleanTap = g.mode === 'single' && !g.moved && !g.hadPinch;
+      gestureRef.current.mode = 'idle';
+      if (isCleanTap) {
+        void triggerLightHaptic();
+        setChromeHidden((v) => !v);
+      }
+    } else if (pointersRef.current.size === 1) {
+      // Transition smoothly from pinch back to 1-finger pan without jumping
+      const [remaining] = Array.from(pointersRef.current.values());
+      g.mode = 'single';
+      g.startX = remaining.x;
+      g.startY = remaining.y;
+      g.basePanX = posterStateRef.current.panX;
+      g.basePanY = posterStateRef.current.panY;
+      g.moved = true;
+    }
+  };
+
+  const handleStageBackdropClick = (e: React.MouseEvent<HTMLElement>) => {
+    // Clicking the empty area around the canvas also toggles immersive UI visibility
+    if (e.target === e.currentTarget || (e.target as HTMLElement).classList.contains('vf-canvas-shell')) {
+      void triggerLightHaptic();
+      setChromeHidden((v) => !v);
     }
   };
 
@@ -303,6 +417,9 @@ export function ViewfinderStudioModal({
     const next = pickRandomCameraDevice(currentDevice.id);
     setDeviceId(next.id);
     setExifMatched(false);
+    if (isNativeVerticalDevice(next)) {
+      setPosterState((prev) => ({ ...prev, deviceOrientation: 'landscape' }));
+    }
   };
 
   const handleExportHdJpeg = async () => {
@@ -367,13 +484,46 @@ export function ViewfinderStudioModal({
     Math.abs(posterState.panX) > 0.01 ||
     Math.abs(posterState.panY) > 0.01;
 
+  const pickerPreviewIndex = pickerPreviewId
+    ? photos.findIndex((p) => p.id === pickerPreviewId)
+    : -1;
+  const pickerPreviewPhoto = pickerPreviewIndex >= 0 ? photos[pickerPreviewIndex] : null;
+
   return (
-    <div className="vf-root" role="dialog" aria-modal="true" aria-label="取景印相工作台">
-      {/* ==================== TOP BAR ==================== */}
-      <header className="vf-topbar">
+    <div
+      className={`vf-root ${chromeHidden ? 'is-immersive' : ''}`}
+      role="dialog"
+      aria-modal="true"
+      aria-label="取景印相工作台"
+    >
+      {/* ==================== LIVE WYSIWYG PREVIEW STAGE (EXPANDS FULLSCREEN WHEN CHROME HIDDEN) ==================== */}
+      <section className="vf-stage" onClick={handleStageBackdropClick}>
+        <div className="vf-canvas-shell">
+          <canvas
+            ref={canvasRef}
+            className="vf-preview-canvas"
+            aria-label="取景印相实时预览画布"
+            onPointerDown={handleCanvasPointerDown}
+            onPointerMove={handleCanvasPointerMove}
+            onPointerUp={handleCanvasPointerUp}
+            onPointerCancel={handleCanvasPointerUp}
+          />
+        </div>
+        <div className={`vf-stage-caption ${chromeHidden ? 'is-hidden' : ''}`}>
+          <span>{currentDevice.name}</span>
+          {!nativeVerticalDevice && posterState.deviceOrientation === 'portrait' && (
+            <span className="vf-exif-badge">竖握 90°</span>
+          )}
+          {exifMatched && <span className="vf-exif-badge">EXIF 匹配</span>}
+          <span className="vf-drag-tip">轻点全屏 · 拖拽/双指调构图</span>
+        </div>
+      </section>
+
+      {/* ==================== TOP BAR (AUTO-HIDES IN IMMERSIVE MODE) ==================== */}
+      <header className={`vf-topbar ${chromeHidden ? 'is-hidden' : ''}`}>
         <button
           type="button"
-          className="lg-pill lg-surface"
+          className="lg-pill lg-surface vf-back-btn"
           disabled={exporting}
           onClick={() => {
             void triggerLightHaptic();
@@ -383,17 +533,40 @@ export function ViewfinderStudioModal({
           <ChevronLeft size={15} /> 返回
         </button>
 
-        <button
-          type="button"
-          className="vf-photo-switch lg-pill lg-surface"
-          onClick={() => {
-            void triggerLightHaptic();
-            setPhotoPickerOpen(true);
-          }}
-        >
-          <Images size={13} />
-          <span className="vf-photo-switch-label">{photoTitle}</span>
-        </button>
+        <div className="vf-photo-nav lg-surface">
+          {photos.length > 1 && (
+            <button
+              type="button"
+              className="vf-step-btn"
+              aria-label="上一张作品"
+              onClick={() => stepPhoto(-1)}
+            >
+              <ChevronLeft size={14} />
+            </button>
+          )}
+          <button
+            type="button"
+            className="vf-photo-switch"
+            aria-label="打开馆藏作品列表"
+            onClick={() => {
+              void triggerLightHaptic();
+              setPhotoPickerOpen(true);
+            }}
+          >
+            <Images size={13} />
+            <span className="vf-photo-switch-label">{photoTitle}</span>
+          </button>
+          {photos.length > 1 && (
+            <button
+              type="button"
+              className="vf-step-btn"
+              aria-label="下一张作品"
+              onClick={() => stepPhoto(1)}
+            >
+              <ChevronRight size={14} />
+            </button>
+          )}
+        </div>
 
         <button
           type="button"
@@ -409,34 +582,14 @@ export function ViewfinderStudioModal({
           ) : (
             <>
               <Download size={14} />
-              <span>导出高清 JPEG</span>
+              <span>导出</span>
             </>
           )}
         </button>
       </header>
 
-      {/* ==================== LIVE WYSIWYG PREVIEW STAGE ==================== */}
-      <section className="vf-stage">
-        <div className="vf-canvas-shell">
-          <canvas
-            ref={canvasRef}
-            className="vf-preview-canvas"
-            aria-label="取景印相实时预览画布"
-            onPointerDown={handleStagePointerDown}
-            onPointerMove={handleStagePointerMove}
-            onPointerUp={handleStagePointerUp}
-            onPointerCancel={handleStagePointerUp}
-          />
-        </div>
-        <div className="vf-stage-caption">
-          <span>{currentDevice.name}</span>
-          {exifMatched && <span className="vf-exif-badge">EXIF 自动匹配</span>}
-          <span className="vf-drag-tip">拖动画面可微调裁切</span>
-        </div>
-      </section>
-
       {/* ==================== COMPACT ONE-HANDED CONTROL DECK ==================== */}
-      <section className="vf-panel lg-sheet">
+      <section className={`vf-panel lg-sheet ${chromeHidden ? 'is-hidden' : ''}`}>
         <div className="vf-tabs" role="tablist" aria-label="取景印相调节分组">
           {(
             [
@@ -466,7 +619,7 @@ export function ViewfinderStudioModal({
           {activeTab === 'compose' && (
             <div className="vf-compose-controls">
               <div className="vf-control-row">
-                <span className="vf-label">画幅比例</span>
+                <span className="vf-label">画幅</span>
                 <div className="vf-pill-group">
                   {ASPECT_RATIO_OPTIONS.map((opt) => (
                     <button
@@ -494,11 +647,11 @@ export function ViewfinderStudioModal({
                   className="vf-slider"
                   aria-label="缩放比例"
                   min={100}
-                  max={200}
+                  max={300}
                   step={1}
                   value={Math.round(posterState.zoom * 100)}
                   onChange={(e) => {
-                    const nextZoom = clamp(Number(e.target.value) / 100, 1, 2);
+                    const nextZoom = clamp(Number(e.target.value) / 100, 1, 3);
                     setPosterState((prev) => ({ ...prev, zoom: nextZoom }));
                   }}
                 />
@@ -508,7 +661,7 @@ export function ViewfinderStudioModal({
                   disabled={!isCropModified}
                   onClick={handleResetCrop}
                 >
-                  <RotateCcw size={12} /> 居中
+                  <RotateCcw size={11} /> 居中
                 </button>
               </div>
             </div>
@@ -517,17 +670,48 @@ export function ViewfinderStudioModal({
           {activeTab === 'device' && (
             <div className="vf-device-controls">
               <div className="vf-device-head">
-                <span className="vf-label">
-                  机背器材 · {currentDevice.category}
-                  {exifMatched ? '（已按 EXIF 命中）' : ''}
-                </span>
+                <div className="vf-device-head-actions">
+                  {!nativeVerticalDevice && (
+                    <button
+                      type="button"
+                      className={`lg-pill ${posterState.deviceOrientation === 'portrait' ? 'active' : ''}`}
+                      style={{ padding: '4px 9px', fontSize: '0.7rem' }}
+                      onClick={() => {
+                        void triggerLightHaptic();
+                        setPosterState((prev) => ({
+                          ...prev,
+                          deviceOrientation:
+                            prev.deviceOrientation === 'portrait' ? 'landscape' : 'portrait',
+                        }));
+                      }}
+                    >
+                      <RotateCw size={11} />
+                      {posterState.deviceOrientation === 'portrait' ? '竖握 90°' : '横握'}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className={`lg-pill ${posterState.screenFit === 'contain' ? 'active' : ''}`}
+                    style={{ padding: '4px 9px', fontSize: '0.7rem' }}
+                    onClick={() => {
+                      void triggerLightHaptic();
+                      setPosterState((prev) => ({
+                        ...prev,
+                        screenFit: prev.screenFit === 'contain' ? 'cover' : 'contain',
+                      }));
+                    }}
+                  >
+                    {posterState.screenFit === 'contain' ? '屏内完整' : '屏内铺满'}
+                  </button>
+                </div>
+
                 <button
                   type="button"
                   className="lg-pill lg-pill-gold"
-                  style={{ padding: '4px 10px', fontSize: '0.72rem' }}
+                  style={{ padding: '4px 9px', fontSize: '0.7rem' }}
                   onClick={handleRandomDevice}
                 >
-                  <Shuffle size={12} /> 随机一台
+                  <Shuffle size={11} /> 随机一台
                 </button>
               </div>
 
@@ -545,6 +729,9 @@ export function ViewfinderStudioModal({
                         void triggerLightHaptic();
                         setDeviceId(dev.id);
                         setExifMatched(false);
+                        if (isNativeVerticalDevice(dev)) {
+                          setPosterState((prev) => ({ ...prev, deviceOrientation: 'landscape' }));
+                        }
                       }}
                     >
                       <div className="vf-device-thumb-box">
@@ -561,7 +748,7 @@ export function ViewfinderStudioModal({
           {activeTab === 'backdrop' && (
             <div className="vf-backdrop-controls">
               <div className="vf-control-row">
-                <span className="vf-label">上半部背景</span>
+                <span className="vf-label">背景模式</span>
                 <div className="vf-pill-group">
                   <button
                     type="button"
@@ -659,7 +846,7 @@ export function ViewfinderStudioModal({
         </div>
       </section>
 
-      {/* ==================== LIQUID GLASS PHOTO PICKER SHEET ==================== */}
+      {/* ==================== FIXED 3-COLUMN LARGE PHOTO PICKER SHEET ==================== */}
       {photoPickerOpen && (
         <div className="sheet-overlay" onClick={() => setPhotoPickerOpen(false)}>
           <div className="sheet-panel lg-sheet vf-picker-sheet" onClick={(e) => e.stopPropagation()}>
@@ -675,31 +862,132 @@ export function ViewfinderStudioModal({
                 <X size={16} />
               </button>
             </div>
-            <div className="vf-picker-grid">
-              {photos.map((item) => {
-                const selected = item.id === currentPhoto.id;
-                const url = thumbUrls[item.id];
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    className={`vf-picker-tile ${selected ? 'active' : ''}`}
-                    onClick={() => {
-                      void triggerLightHaptic();
-                      setSelectedPhotoId(item.id);
-                      setPhotoPickerOpen(false);
-                    }}
-                  >
-                    {url ? <img src={url} alt={item.collectionNumber} loading="lazy" /> : null}
-                    {selected && (
-                      <span className="vf-picker-check">
-                        <Check size={12} strokeWidth={3} />
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
+
+            <div className="vf-picker-scroll">
+              <div className="vf-picker-grid">
+                {photos.map((item) => {
+                  const selected = item.id === currentPhoto.id;
+                  const url = thumbUrls[item.id];
+                  return (
+                    <div
+                      key={item.id}
+                      className={`vf-picker-tile ${selected ? 'active' : ''}`}
+                    >
+                      <button
+                        type="button"
+                        className="vf-picker-tile-btn"
+                        aria-label={`选择作品 ${item.collectionNumber}`}
+                        onClick={() => {
+                          void triggerLightHaptic();
+                          setSelectedPhotoId(item.id);
+                          setPhotoPickerOpen(false);
+                        }}
+                      >
+                        {url ? <img src={url} alt={item.collectionNumber} loading="lazy" /> : null}
+                      </button>
+
+                      <button
+                        type="button"
+                        className="vf-picker-zoom-btn"
+                        aria-label={`查看大图 ${item.collectionNumber}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void triggerLightHaptic();
+                          setPickerPreviewId(item.id);
+                        }}
+                      >
+                        <Maximize2 size={12} />
+                      </button>
+
+                      <span className="vf-picker-num">{item.collectionNumber}</span>
+
+                      {selected && (
+                        <span className="vf-picker-check">
+                          <Check size={12} strokeWidth={3} />
+                        </span>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* ==================== LARGE PHOTO PREVIEW LIGHTBOX INSIDE PICKER ==================== */}
+      {pickerPreviewPhoto && (
+        <div
+          className="vf-lightbox-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-label="选图大图预览"
+          onClick={() => setPickerPreviewId(null)}
+        >
+          <div className="vf-lightbox-top" onClick={(e) => e.stopPropagation()}>
+            <span className="vf-lightbox-title">
+              {pickerPreviewPhoto.collectionNumber} · {pickerPreviewPhoto.width}×
+              {pickerPreviewPhoto.height}
+            </span>
+            <button
+              type="button"
+              aria-label="关闭大图预览"
+              className="lg-pill icon-btn"
+              onClick={() => setPickerPreviewId(null)}
+            >
+              <X size={16} />
+            </button>
+          </div>
+
+          <div className="vf-lightbox-stage" onClick={(e) => e.stopPropagation()}>
+            {thumbUrls[pickerPreviewPhoto.id] && (
+              <img
+                src={thumbUrls[pickerPreviewPhoto.id]}
+                alt={pickerPreviewPhoto.collectionNumber}
+                className="vf-lightbox-img"
+              />
+            )}
+          </div>
+
+          <div className="vf-lightbox-actions" onClick={(e) => e.stopPropagation()}>
+            {photos.length > 1 && (
+              <button
+                type="button"
+                className="lg-pill"
+                onClick={() => {
+                  const prevIdx = (pickerPreviewIndex - 1 + photos.length) % photos.length;
+                  setPickerPreviewId(photos[prevIdx].id);
+                }}
+              >
+                <ChevronLeft size={14} /> 上一张
+              </button>
+            )}
+
+            <button
+              type="button"
+              className="btn-primary"
+              onClick={() => {
+                void triggerLightHaptic();
+                setSelectedPhotoId(pickerPreviewPhoto.id);
+                setPickerPreviewId(null);
+                setPhotoPickerOpen(false);
+              }}
+            >
+              <Check size={14} /> 选用这张
+            </button>
+
+            {photos.length > 1 && (
+              <button
+                type="button"
+                className="lg-pill"
+                onClick={() => {
+                  const nextIdx = (pickerPreviewIndex + 1) % photos.length;
+                  setPickerPreviewId(photos[nextIdx].id);
+                }}
+              >
+                下一张 <ChevronRight size={14} />
+              </button>
+            )}
           </div>
         </div>
       )}

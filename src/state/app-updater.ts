@@ -5,7 +5,7 @@ import {
   UPDATE_CHECK_TIMEOUT_MS,
 } from './update-sources';
 
-export const APP_FALLBACK_VERSION = '2.1.0';
+export const APP_FALLBACK_VERSION = '2.1.1';
 export { GITHUB_LATEST_RELEASE_API };
 
 export interface ReleaseUpdateInfo {

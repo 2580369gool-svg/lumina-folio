@@ -1,6 +1,6 @@
 # 流光影集 (Lumina Folio) 当前状态看板
 
-- **当前版本**：`v2.1.0`（`versionCode 9`）｜**基线提交**：`v2.1.0` 发布中
+- **当前版本**：`v2.1.1`（`versionCode 10`）｜**基线提交**：`35b61fe`
 - **仓库地址**：https://github.com/2580369gool-svg/lumina-folio （公开仓库，推送 `main` 自动签名打包）
 - **测试校验**：Vitest `18` 文件 / `70` 项测试通过，`npm run build` & `npx cap sync android` 零报错
 - **更新日期**：2026-12-28
