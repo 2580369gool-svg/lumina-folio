@@ -817,6 +817,17 @@
 .plaque-exif-token {
   white-space: nowrap;
   flex-shrink: 0;
+  display: inline-flex;
+  align-items: baseline;
+}
+.plaque-exif-sep {
+  opacity: 0.72;
+}
+.rolling-num {
+  font-variant-numeric: tabular-nums;
+  display: inline-flex;
+  align-items: baseline;
+  vertical-align: baseline;
 }
 .plaque-live-controls {
   display: inline-flex;

@@ -19,6 +19,7 @@ import { useState } from 'react';
 import { m } from 'motion/react';
 import { triggerLightHaptic } from '../media/haptics';
 import { SPRING_CAPSULE, SpringSheet } from '../motion/spring';
+import { RollingNumber } from './RollingNumber';
 import { useBackHandler } from '../state/back-stack';
 import { useScrollLock } from '../state/scroll-lock';
 import type {
@@ -149,7 +150,9 @@ export function GalleryHeader({
         <div className="gallery-byline">
           <span>{settings.photographerName || '私人摄影馆藏'}</span>
           <span className="dot" />
-          <span>{photoCount} 幅原图馆藏</span>
+          <span>
+            <RollingNumber value={photoCount} /> 幅原图馆藏
+          </span>
         </div>
 
         <div className="view-switch lg-surface" role="group" aria-label="展厅视图切换">
@@ -228,7 +231,14 @@ export function GalleryHeader({
           )}
           <span className="pill-content">
             <FolderHeart size={12} />
-            <span>影集{albums.length > 0 ? `(${albums.length})` : ''}</span>
+            <span>
+              影集
+              {albums.length > 0 && (
+                <>
+                  (<RollingNumber value={albums.length} />)
+                </>
+              )}
+            </span>
           </span>
         </button>
       </div>

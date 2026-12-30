@@ -1,8 +1,8 @@
 # 流光影集 (Lumina Folio) 当前状态看板
 
-- **当前版本**：`v2.1.2`（`versionCode 11`）｜**基线提交**：`待更新`
+- **当前版本**：`v2.1.2`（`versionCode 11`）｜**基线提交**：`18e7f5c`（后续迭代暂不递增版本号，待全部完成后统一改版）
 - **仓库地址**：https://github.com/2580369gool-svg/lumina-folio （公开仓库，推送 `main` 自动签名打包）
-- **测试校验**：Vitest `19` 文件 / `73` 项测试通过，`npm run build` & `npx cap sync android` 零报错
+- **测试校验**：Vitest `20` 文件 / `76` 项测试通过，`npm run build` & `npx cap sync android` 零报错
 - **更新日期**：2026-12-30
 
 ---
@@ -13,7 +13,7 @@
   - 点击 `+ 入馆` 弹出液态玻璃二选一菜单：「从相册导入」 / 「调用相机拍摄」
 - **核心能力（已完成并真机验证）**：
   - **双主题与 120Hz 渲染**：暗夜黑曜 / 晨雾冰晶 / 跟随系统；底层双层合成背景（`.ambient-theme-dark/light`）纯 GPU `opacity` 280ms 呼吸过渡，大图与放映厅环境光改为固定双槽位（Slot 0/1）实色不透明乒乓轮换（350ms 纯 GPU 淡入，永不搬运不卸载，双主题零二次跳变），壳层瞬切零脏灰，照片原亮度不动，`StatusBar` 下一 `rAF` 异步同步，`styles.xml` 已禁用 Force Dark。
-  - **Motion 物理弹簧动效体系（v2.1.2）**：轻量接入 `motion`（`LazyMotion + domMax` + `MotionConfig reducedMotion="user"`）；底部主导航、顶栏「精选展厅 / 影集」分段胶囊与 3 视图切换器接入 `layoutId` 临界阻尼液态玻璃滑块；全站底部抽屉升级为 `SpringSheet`（支持顶栏抓手下拉阻尼关闭且不抢内部滚动），居中弹窗升级为 `SpringModal` 物理弹性进出场，严守仅驱动纯 GPU `transform`/`opacity`。
+  - **Motion 物理弹簧动效体系 & NumberFlow 数字滚轮**：轻量接入 `motion`（`LazyMotion + domMax` + `MotionConfig reducedMotion="user"`）驱动底栏/顶栏/视图切换 `layoutId` 液态玻璃滑块与全站 `SpringSheet`（抓手下拉阻尼关闭）/`SpringModal`；接入 `@number-flow/react`（`RollingNumber` + `RollingNumberGroup`），看图器 EXIF 参数卡（焦段/光圈/快门分母/ISO 固定语义槽位）、OTA 进度/MB/网速、展厅与光影色谱计数及设置存储统计全面升级为等宽滚轮切换。
   - **双存储馆藏与零 Base64 直出**：新入馆与相机直拍走轻量 `uri_ref` 引用模式（仅存缩略图 + 系统 `content://` URI，支持原图缺失降级重关联与单张私密锁存）；全相册选图器采用原生 4 线程磁盘缓存缩略图 + 300 条/批触底静默分页 + 点击预览大图。
   - **沉浸式查看与 3D 把玩**：单轨零跳动 GPU FLIP 进出（统一 14px 圆角）、1:1 左右切图、3D 正反面把玩与手记排版、实况长按播放（已屏蔽 WebView 默认视频控件，实况/声音按键内嵌底部参数卡）、EXIF 精简卡片（焦段/光圈/快门/ISO）与详情抽屉。
   - **光影色谱（v2.0.2 单主色模式）**：48×48 离屏 Canvas 后台分批提色（`requestIdleCallback` + `localStorage` 缓存），单主色连续彩虹墙，切页/切色系自动置顶。

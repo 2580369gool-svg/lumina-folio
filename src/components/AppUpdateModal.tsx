@@ -4,6 +4,11 @@ import { SpringModal } from '../motion/spring';
 import { parseReleaseNotes, type ReleaseUpdateInfo } from '../state/app-updater';
 import { useBackHandler } from '../state/back-stack';
 import { useScrollLock } from '../state/scroll-lock';
+import {
+  RollingNumber,
+  RollingNumberGroup,
+  splitSpeedForRolling,
+} from './RollingNumber';
 
 interface AppUpdateModalProps {
   open: boolean;
@@ -24,17 +29,9 @@ interface AppUpdateModalProps {
   onClose: () => void;
 }
 
-function formatSizeMb(bytes?: number): string {
-  if (!bytes || bytes <= 0) return '';
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-function formatSpeed(bps?: number): string {
-  if (!bps || bps <= 0) return '';
-  if (bps >= 1024 * 1024) {
-    return `${(bps / (1024 * 1024)).toFixed(1)} MB/s`;
-  }
-  return `${Math.max(1, Math.round(bps / 1024))} KB/s`;
+function bytesToMbNum(bytes?: number): number {
+  if (!bytes || bytes <= 0) return 0;
+  return Number((bytes / (1024 * 1024)).toFixed(1));
 }
 
 function formatPublishedDate(iso?: string): string {
@@ -165,29 +162,64 @@ export function AppUpdateModal({
 
         {downloading && (
           <div style={{ marginBottom: 12 }}>
-            <div className="row-between" style={{ fontSize: '0.73rem', marginBottom: 5, gap: 6 }}>
-              <span style={{ color: 'var(--text-secondary)' }}>
-                {downloadStage === 'probing'
-                  ? '正在测速优选高速节点...'
-                  : downloadedBytes > 0
-                    ? [
-                        `${formatSizeMb(downloadedBytes)}${
-                          totalBytes > 0 || release.apkSize > 0
-                            ? ` / ${formatSizeMb(totalBytes || release.apkSize)}`
-                            : ''
-                        }`,
-                        formatSpeed(speedBytesPerSec),
-                      ]
-                        .filter(Boolean)
-                        .join(' · ')
-                    : '正在连接高速节点...'}
-              </span>
-              <strong style={{ color: 'var(--accent-gold)', fontFamily: "'JetBrains Mono', monospace" }}>
-                {downloadStage === 'probing'
-                  ? '测速中'
-                  : `${Math.min(100, Math.max(0, Math.round(downloadProgress)))}%`}
-              </strong>
-            </div>
+            <RollingNumberGroup>
+              <div className="row-between" style={{ fontSize: '0.73rem', marginBottom: 5, gap: 6 }}>
+                <span style={{ color: 'var(--text-secondary)' }}>
+                  {downloadStage === 'probing' ? (
+                    '正在测速优选高速节点...'
+                  ) : downloadedBytes > 0 ? (
+                    (() => {
+                      const effectiveTotal = totalBytes > 0 ? totalBytes : release.apkSize;
+                      const speedParts = splitSpeedForRolling(speedBytesPerSec);
+                      return (
+                        <>
+                          <RollingNumber
+                            value={bytesToMbNum(downloadedBytes)}
+                            suffix=" MB"
+                            format={{ minimumFractionDigits: 1, maximumFractionDigits: 1 }}
+                          />
+                          {effectiveTotal > 0 && (
+                            <>
+                              {' / '}
+                              <RollingNumber
+                                value={bytesToMbNum(effectiveTotal)}
+                                suffix=" MB"
+                                format={{ minimumFractionDigits: 1, maximumFractionDigits: 1 }}
+                              />
+                            </>
+                          )}
+                          {speedParts && (
+                            <>
+                              {' · '}
+                              <RollingNumber
+                                value={speedParts.value}
+                                suffix={` ${speedParts.unit}`}
+                                format={{
+                                  minimumFractionDigits: speedParts.fractionDigits,
+                                  maximumFractionDigits: speedParts.fractionDigits,
+                                }}
+                              />
+                            </>
+                          )}
+                        </>
+                      );
+                    })()
+                  ) : (
+                    '正在连接高速节点...'
+                  )}
+                </span>
+                <strong style={{ color: 'var(--accent-gold)', fontFamily: "'JetBrains Mono', monospace" }}>
+                  {downloadStage === 'probing' ? (
+                    '测速中'
+                  ) : (
+                    <RollingNumber
+                      value={Math.min(100, Math.max(0, Math.round(downloadProgress)))}
+                      suffix="%"
+                    />
+                  )}
+                </strong>
+              </div>
+            </RollingNumberGroup>
             <div className="progress-track">
               <div
                 className="progress-fill"

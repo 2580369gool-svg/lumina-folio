@@ -11,6 +11,7 @@ import {
 import type { HeroOriginRect } from '../state/viewer-gesture-machine';
 import { sanitizeImportedTitle } from '../storage/library-repo';
 import type { PhotoItem } from '../types/library';
+import { RollingNumber } from './RollingNumber';
 
 interface SpectrumWallViewProps {
   photos: PhotoItem[];
@@ -64,7 +65,9 @@ export const SpectrumWallView = memo(function SpectrumWallView({
         <div className="row" style={{ gap: 6 }}>
           <Palette size={16} color="var(--accent-gold)" />
           <h2 className="spectrum-title">光影色谱</h2>
-          <span className="spectrum-count">{sortedPhotos.length} 幅</span>
+          <span className="spectrum-count">
+            <RollingNumber value={sortedPhotos.length} /> 幅
+          </span>
         </div>
         <span className="spectrum-sub">按主色相连续编排的私人彩虹墙</span>
       </div>

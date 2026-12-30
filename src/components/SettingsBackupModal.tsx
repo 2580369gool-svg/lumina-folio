@@ -18,6 +18,7 @@ import { useBackHandler } from '../state/back-stack';
 import { useScrollLock } from '../state/scroll-lock';
 import type { LibraryStorageStats } from '../storage/library-repo';
 import type { AppSettings, HapticLevel, LibrarySnapshot, ThemeMode } from '../types/library';
+import { RollingNumber, RollingNumberGroup } from './RollingNumber';
 
 interface SettingsBackupModalProps {
   open: boolean;
@@ -100,7 +101,10 @@ export function SettingsBackupModal({
     }
   };
 
-  const occupiedMb = formatMb(storageStats.appOccupiedBytes);
+  const occupiedMbNum = Math.max(0, storageStats.appOccupiedBytes) / (1024 * 1024);
+  const savedMbNum = Math.max(0, storageStats.savedBytes) / (1024 * 1024);
+  const occupiedDigits = occupiedMbNum >= 100 ? 1 : 2;
+  const savedDigits = savedMbNum >= 100 ? 1 : 2;
   const savedMb = formatMb(storageStats.savedBytes);
   const permSummary =
     perms.photos === 'all' && perms.camera
@@ -122,26 +126,34 @@ export function SettingsBackupModal({
         <div className="modal-scroll-body hide-scrollbar" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           {/* 1. Compact Storage Summary Card */}
           <div className="lg-surface" style={{ padding: '10px 12px', borderRadius: 16 }}>
-            <div className="stat-tiles" style={{ gap: 6 }}>
-              <div style={{ textAlign: 'center' }}>
-                <strong style={{ display: 'block', fontSize: '1.02rem', fontFamily: "'JetBrains Mono', monospace" }}>
-                  {storageStats.totalCount}
-                </strong>
-                <small style={{ fontSize: '0.64rem', color: 'var(--text-muted)' }}>馆藏 (幅)</small>
+            <RollingNumberGroup>
+              <div className="stat-tiles" style={{ gap: 6 }}>
+                <div style={{ textAlign: 'center' }}>
+                  <strong style={{ display: 'block', fontSize: '1.02rem', fontFamily: "'JetBrains Mono', monospace" }}>
+                    <RollingNumber value={storageStats.totalCount} />
+                  </strong>
+                  <small style={{ fontSize: '0.64rem', color: 'var(--text-muted)' }}>馆藏 (幅)</small>
+                </div>
+                <div style={{ textAlign: 'center' }}>
+                  <strong style={{ display: 'block', fontSize: '1.02rem', fontFamily: "'JetBrains Mono', monospace" }}>
+                    <RollingNumber
+                      value={Number(occupiedMbNum.toFixed(occupiedDigits))}
+                      format={{ minimumFractionDigits: occupiedDigits, maximumFractionDigits: occupiedDigits }}
+                    />
+                  </strong>
+                  <small style={{ fontSize: '0.64rem', color: 'var(--text-muted)' }}>本机实占 (MB)</small>
+                </div>
+                <div style={{ textAlign: 'center' }}>
+                  <strong style={{ display: 'block', fontSize: '1.02rem', fontFamily: "'JetBrains Mono', monospace", color: 'var(--accent-gold)' }}>
+                    <RollingNumber
+                      value={Number(savedMbNum.toFixed(savedDigits))}
+                      format={{ minimumFractionDigits: savedDigits, maximumFractionDigits: savedDigits }}
+                    />
+                  </strong>
+                  <small style={{ fontSize: '0.64rem', color: 'var(--text-muted)' }}>已省空间 (MB)</small>
+                </div>
               </div>
-              <div style={{ textAlign: 'center' }}>
-                <strong style={{ display: 'block', fontSize: '1.02rem', fontFamily: "'JetBrains Mono', monospace" }}>
-                  {occupiedMb}
-                </strong>
-                <small style={{ fontSize: '0.64rem', color: 'var(--text-muted)' }}>本机实占 (MB)</small>
-              </div>
-              <div style={{ textAlign: 'center' }}>
-                <strong style={{ display: 'block', fontSize: '1.02rem', fontFamily: "'JetBrains Mono', monospace", color: 'var(--accent-gold)' }}>
-                  {savedMb}
-                </strong>
-                <small style={{ fontSize: '0.64rem', color: 'var(--text-muted)' }}>已省空间 (MB)</small>
-              </div>
-            </div>
+            </RollingNumberGroup>
             <div
               style={{
                 marginTop: 8,

@@ -48,6 +48,12 @@ import { AmbientBackdrop } from './AmbientBackdrop';
 import { DeleteConfirmModal } from './DeleteConfirmModal';
 import { PhotoCard3D } from './PhotoCard3D';
 import { PhotoExifDetailSheet } from './PhotoExifDetailSheet';
+import {
+  parseFocalRolling,
+  parseShutterRolling,
+  RollingNumber,
+  RollingNumberGroup,
+} from './RollingNumber';
 
 interface ImmersiveViewerProps {
   photos: PhotoItem[];
@@ -771,12 +777,19 @@ export function ImmersiveViewer({
     cleanTitle ||
     [displayPhoto.exif.model, displayPhoto.exif.lensModel].filter(Boolean).join(' · ') ||
     displayPhoto.collectionNumber;
-  const exifParts = [
-    displayFocalLabel,
-    displayPhoto.exif.fNumber ? `f/${displayPhoto.exif.fNumber}` : null,
-    displayPhoto.exif.exposureTime,
-    displayPhoto.exif.iso ? `ISO ${displayPhoto.exif.iso}` : null,
-  ].filter(Boolean) as string[];
+  const focalParsed = parseFocalRolling(displayFocalLabel);
+  const shutterParsed = parseShutterRolling(displayPhoto.exif.exposureTime);
+  const hasAnyExifToken = Boolean(
+    displayFocalLabel ||
+      displayPhoto.exif.fNumber ||
+      displayPhoto.exif.exposureTime ||
+      displayPhoto.exif.iso
+  );
+  const exifTokenOrder: Array<'focal' | 'aperture' | 'shutter' | 'iso'> = [];
+  if (displayFocalLabel) exifTokenOrder.push('focal');
+  if (displayPhoto.exif.fNumber) exifTokenOrder.push('aperture');
+  if (displayPhoto.exif.exposureTime) exifTokenOrder.push('shutter');
+  if (displayPhoto.exif.iso) exifTokenOrder.push('iso');
 
   const viewportW = typeof window !== 'undefined' ? window.innerWidth || 360 : 360;
   const viewportH = typeof window !== 'undefined' ? window.innerHeight || 785 : 785;
@@ -1122,17 +1135,53 @@ export function ImmersiveViewer({
             </div>
 
             <div className="plaque-row-2" onClick={() => setExifOpen(true)} style={{ cursor: 'pointer' }}>
-              <div className="plaque-exif-parts">
-                {exifParts.length > 0 ? (
-                  exifParts.map((part, idx) => (
-                    <span key={`${part}-${idx}`} className="plaque-exif-token">
-                      {idx > 0 ? `· ${part}` : part}
-                    </span>
-                  ))
-                ) : (
-                  <span className="plaque-exif-token">RAW ORIGINAL</span>
-                )}
-              </div>
+              <RollingNumberGroup>
+                <div className="plaque-exif-parts">
+                  {hasAnyExifToken ? (
+                    exifTokenOrder.map((kind, idx) => (
+                      <span key={kind} className="plaque-exif-token">
+                        {idx > 0 && <span className="plaque-exif-sep">· </span>}
+                        {kind === 'focal' &&
+                          (focalParsed ? (
+                            <RollingNumber
+                              value={focalParsed.value}
+                              suffix={focalParsed.suffix}
+                              format={{ maximumFractionDigits: 1 }}
+                            />
+                          ) : (
+                            displayFocalLabel
+                          ))}
+                        {kind === 'aperture' && displayPhoto.exif.fNumber && (
+                          <RollingNumber
+                            value={displayPhoto.exif.fNumber}
+                            prefix="f/"
+                            format={{ minimumFractionDigits: 0, maximumFractionDigits: 2 }}
+                          />
+                        )}
+                        {kind === 'shutter' &&
+                          (shutterParsed ? (
+                            <RollingNumber
+                              value={shutterParsed.value}
+                              prefix={shutterParsed.prefix}
+                              suffix={shutterParsed.suffix}
+                              format={{
+                                minimumFractionDigits: shutterParsed.maxFractionDigits,
+                                maximumFractionDigits: shutterParsed.maxFractionDigits,
+                              }}
+                            />
+                          ) : (
+                            displayPhoto.exif.exposureTime
+                          ))}
+                        {kind === 'iso' && displayPhoto.exif.iso && (
+                          <RollingNumber value={displayPhoto.exif.iso} prefix="ISO " />
+                        )}
+                      </span>
+                    ))
+                  ) : (
+                    <span className="plaque-exif-token">RAW ORIGINAL</span>
+                  )}
+                </div>
+              </RollingNumberGroup>
 
               {displayPhoto.isLivePhoto && !onBack && (
                 <div

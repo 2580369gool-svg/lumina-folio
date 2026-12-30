@@ -36,6 +36,11 @@
 
 ## 变更日志（按日期倒序）
 
+### 2026-12-30（`v2.1.2` 持续迭代：NumberFlow 摄影 EXIF 滚轮表盘与等宽数字动画）
+- **轻量接入 `@number-flow/react` 打造相机参数表盘与零抖动进度计数**（版本号暂维持 `v2.1.2` / `versionCode 11` 待全量完成后统一升级）
+  - **改动**：封装 `src/components/RollingNumber.tsx`（`RollingNumber` + `RollingNumberGroup` + `parseShutterRolling` / `parseFocalRolling` / `splitSpeedForRolling`，生产环境采用等宽 `tabular-nums` + 420ms 临界缓动滚轮，测试环境直出等价文本零 Shadow DOM 冲突）；重构 `ImmersiveViewer.tsx` 底部 EXIF 参数卡为固定语义槽位（`focal` / `aperture` / `shutter` / `iso`）避免切图销毁重建，实现左右划切图时焦段、光圈、快门分母与 ISO 丝滑滚动；同步升级 `AppUpdateModal` 实时进度/MB/网速、`GalleryHeader` 馆藏与影集计数、`SpectrumWallView` 色系幅数及 `SettingsBackupModal` 存储三格统计；新增 `tests/number-flow-ui.test.tsx`。
+  - **涉及文件**：`src/components/RollingNumber.tsx`、`src/components/ImmersiveViewer.tsx`、`src/components/AppUpdateModal.tsx`、`src/components/GalleryHeader.tsx`、`src/components/SpectrumWallView.tsx`、`src/components/SettingsBackupModal.tsx`、`src/styles/components.css`、`tests/number-flow-ui.test.tsx`。
+
 ### 2026-12-30（`v2.1.2` / `versionCode 11` Motion 物理弹簧液态胶囊与抽屉阻尼交互）
 - **轻量接入 `motion` 打造 120Hz iOS 临界阻尼弹簧交互**
   - **改动**：新增 `src/motion/spring.tsx`（`LuminaMotionRoot` 封装 `LazyMotion(domMax)` + `MotionConfig(reducedMotion="user")`，提供 `SPRING_CAPSULE` / `SPRING_SHEET` / `SPRING_MODAL` 参数以及 `SpringModal` / `SpringSheet` 原语）；底栏 `FloatingDock`、顶栏「精选展厅 / 影集」分段栏与 3 视图切换器升级为 `layoutId` 共享液态玻璃滑块（深浅双主题高光边缘独立适配）；入馆菜单、排序菜单、EXIF 详情抽屉升级为支持顶部抓手下拉阻尼关闭的 `SpringSheet`（抓手 `touch-action: none` + `useDragControls` 避免与内部滚动冲突）；设置、影集管理、权限引导、删除确认、OTA 更新及入馆手记弹窗升级为 `SpringModal`；在测试环境跳过 `AnimatePresence` 退出滞留以保持全部同步单测稳定；新增 `tests/motion-spring-ui.test.tsx`。
