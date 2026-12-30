@@ -4,6 +4,14 @@ export type PosterAspectRatio = 'original' | '4:5' | '3:4' | '1:1';
 export type PosterBackgroundMode = 'blur' | 'solid';
 export type DeviceOrientation = 'landscape' | 'portrait';
 export type ScreenFitMode = 'cover' | 'contain';
+export type PosterLayoutMode = 'top-bottom' | 'side-by-side';
+
+export interface PosterRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
 
 export interface PaperColorPreset {
   id: string;
@@ -39,7 +47,7 @@ export interface ViewfinderPosterState {
 }
 
 export const DEFAULT_POSTER_STATE: ViewfinderPosterState = {
-  aspectRatio: '4:5',
+  aspectRatio: 'original',
   zoom: 1,
   panX: 0,
   panY: 0,
@@ -50,13 +58,16 @@ export const DEFAULT_POSTER_STATE: ViewfinderPosterState = {
 };
 
 export interface PosterLayoutGeometry {
+  layoutMode: PosterLayoutMode;
   canvasW: number;
   canvasH: number;
   topH: number;
   bottomY: number;
   bottomH: number;
-  rotated90CCW: boolean;
-  deviceRect: { x: number; y: number; w: number; h: number };
+  backdropRect: PosterRect;
+  photoRect: PosterRect;
+  rotated90CW: boolean;
+  deviceRect: PosterRect;
   screenRect: { x: number; y: number; w: number; h: number; r: number };
 }
 
@@ -74,6 +85,12 @@ export function clamp(value: number, min: number, max: number): number {
 
 export function isNativeVerticalDevice(device: CameraDeviceSpec): boolean {
   return device.height > device.width * 1.3;
+}
+
+export function isPortraitPhoto(photoW: number, photoH: number): boolean {
+  const safeW = Math.max(1, photoW || 4);
+  const safeH = Math.max(1, photoH || 3);
+  return safeH > safeW * 1.02;
 }
 
 export function resolveBottomAspectRatio(
@@ -99,8 +116,9 @@ export function resolveBottomAspectRatio(
 
 /**
  * Computes exact layout geometry shared by both live preview and HD export canvas.
- * Supports 90deg CCW portrait grip rotation for landscape camera bodies so 3:2 / 4:3
- * LCD screens naturally become 2:3 / 3:4 portrait viewfinders with zero WebP re-export.
+ * - Portrait photos (height > width * 1.02) automatically use side-by-side layout:
+ *   left 50% primary portrait photo, right 50% blurred/solid backdrop + upright or 90deg CW vertical camera.
+ * - Landscape / square photos keep the classic top-bottom layout unchanged.
  */
 export function computePosterLayout(
   canvasW: number,
@@ -110,35 +128,72 @@ export function computePosterLayout(
   aspectRatio: PosterAspectRatio,
   deviceOrientation: DeviceOrientation = 'landscape'
 ): PosterLayoutGeometry {
-  const bottomRatio = resolveBottomAspectRatio(aspectRatio, photoW, photoH);
-  const bottomH = Math.round(canvasW / bottomRatio);
+  const layoutMode: PosterLayoutMode = isPortraitPhoto(photoW, photoH)
+    ? 'side-by-side'
+    : 'top-bottom';
+  const photoRatio = resolveBottomAspectRatio(aspectRatio, photoW, photoH);
 
   const nativeVertical = isNativeVerticalDevice(device);
-  const rotated90CCW = !nativeVertical && deviceOrientation === 'portrait';
+  const rotated90CW = !nativeVertical && deviceOrientation === 'portrait';
 
-  const effW = rotated90CCW ? device.height : device.width;
-  const effH = rotated90CCW ? device.width : device.height;
+  const effW = rotated90CW ? device.height : device.width;
+  const effH = rotated90CW ? device.width : device.height;
 
-  // Compact yet generous upper stage so preview fills mobile width better
-  const topRatio = nativeVertical ? 0.78 : rotated90CCW ? 0.84 : 0.68;
-  const topH = Math.round(canvasW * topRatio);
-  const canvasH = topH + bottomH;
+  let canvasH: number;
+  let topH: number;
+  let bottomY: number;
+  let bottomH: number;
+  let backdropRect: PosterRect;
+  let photoRect: PosterRect;
+  let devW: number;
+  let devH: number;
+  let devX: number;
+  let devY: number;
 
-  // Generous camera sizing for stronger visual presence & larger LCD screen
-  const maxDevW = canvasW * (nativeVertical ? 0.36 : rotated90CCW ? 0.72 : 0.84);
-  const maxDevH = topH * (nativeVertical ? 0.88 : rotated90CCW ? 0.88 : 0.85);
-  const devScale = Math.min(maxDevW / Math.max(1, effW), maxDevH / Math.max(1, effH));
-  const devW = effW * devScale;
-  const devH = effH * devScale;
-  const devX = (canvasW - devW) * 0.5;
-  const devY = (topH - devH) * 0.52;
+  if (layoutMode === 'side-by-side') {
+    const leftW = Math.round(canvasW * 0.5);
+    const rightW = canvasW - leftW;
+    canvasH = Math.round(leftW / photoRatio);
+    topH = 0;
+    bottomY = 0;
+    bottomH = canvasH;
+
+    photoRect = { x: 0, y: 0, w: leftW, h: canvasH };
+    backdropRect = { x: leftW, y: 0, w: rightW, h: canvasH };
+
+    const maxDevW = rightW * (nativeVertical ? 0.44 : rotated90CW ? 0.72 : 0.84);
+    const maxDevH = canvasH * (nativeVertical ? 0.82 : rotated90CW ? 0.76 : 0.68);
+    const devScale = Math.min(maxDevW / Math.max(1, effW), maxDevH / Math.max(1, effH));
+    devW = effW * devScale;
+    devH = effH * devScale;
+    devX = backdropRect.x + (backdropRect.w - devW) * 0.5;
+    devY = backdropRect.y + (backdropRect.h - devH) * 0.5;
+  } else {
+    bottomH = Math.round(canvasW / photoRatio);
+    const topRatio = nativeVertical ? 0.78 : rotated90CW ? 0.84 : 0.68;
+    topH = Math.round(canvasW * topRatio);
+    bottomY = topH;
+    canvasH = topH + bottomH;
+
+    backdropRect = { x: 0, y: 0, w: canvasW, h: topH };
+    photoRect = { x: 0, y: topH, w: canvasW, h: bottomH };
+
+    const maxDevW = canvasW * (nativeVertical ? 0.36 : rotated90CW ? 0.72 : 0.84);
+    const maxDevH = topH * (nativeVertical ? 0.88 : rotated90CW ? 0.88 : 0.85);
+    const devScale = Math.min(maxDevW / Math.max(1, effW), maxDevH / Math.max(1, effH));
+    devW = effW * devScale;
+    devH = effH * devScale;
+    devX = (canvasW - devW) * 0.5;
+    devY = (topH - devH) * 0.52;
+  }
 
   const sr = device.screenRect;
-  // Exact 90deg CCW transform: (u, v) -> (v, 1 - u)
-  const normScreen = rotated90CCW
+  // Exact 90deg CW (+PI/2) transform: (u, v) -> (1 - v, u)
+  // Places grip & buttons at bottom, EVF on right, and LCD cleanly in upper-left.
+  const normScreen = rotated90CW
     ? {
-        x: sr.y,
-        y: 1 - (sr.x + sr.w),
+        x: 1 - (sr.y + sr.h),
+        y: sr.x,
         w: sr.h,
         h: sr.w,
       }
@@ -151,12 +206,15 @@ export function computePosterLayout(
   const screenR = device.cornerRadiusRatio * Math.max(devW, devH);
 
   return {
+    layoutMode,
     canvasW,
     canvasH,
     topH,
-    bottomY: topH,
+    bottomY,
     bottomH,
-    rotated90CCW,
+    backdropRect,
+    photoRect,
+    rotated90CW,
     deviceRect: { x: devX, y: devY, w: devW, h: devH },
     screenRect: { x: screenX, y: screenY, w: screenW, h: screenH, r: screenR },
   };
@@ -325,14 +383,19 @@ export interface RenderPosterParams {
   device: CameraDeviceSpec;
   state: ViewfinderPosterState;
   cachedBlurCanvas?: HTMLCanvasElement | null;
+  /**
+   * When false (120Hz interactive preview), replaces expensive GPU alpha-mask ctx.shadowBlur
+   * with a <0.1ms soft radial shadow so dragging/pinching stays locked at 120fps on Android WebView.
+   */
+  highQuality?: boolean;
 }
 
 /**
  * 4-Layer Viewfinder Poster Compositor:
- * 1. Upper backdrop (96x96 Gaussian-blurred photo + soft vignette OR solid paper/palette color)
- * 2. Lower primary photo (aspect ratio + zoom + pan cover crop)
+ * 1. Stage backdrop (96x96 Gaussian-blurred photo + soft vignette OR solid paper/palette color)
+ * 2. Primary photo (bottom half for landscape/square; left half for portrait photos)
  * 3. Camera LCD screen layer (cover or contain inside screenRect + inner shadow + glass sheen)
- * 4. Camera backplate foreground layer (soft floor shadow + transparent WebP, supports 90deg CCW portrait grip)
+ * 4. Camera backplate foreground layer (soft grounded shadow + transparent WebP, supports 90deg CW portrait grip)
  */
 export function renderViewfinderPoster({
   canvas,
@@ -342,6 +405,7 @@ export function renderViewfinderPoster({
   device,
   state,
   cachedBlurCanvas,
+  highQuality = false,
 }: RenderPosterParams): PosterLayoutGeometry {
   const srcW = photoImg.naturalWidth || photoImg.width || 1200;
   const srcH = photoImg.naturalHeight || photoImg.height || 900;
@@ -364,84 +428,96 @@ export function renderViewfinderPoster({
 
   ctx.imageSmoothingEnabled = true;
   if ('imageSmoothingQuality' in ctx) {
-    ctx.imageSmoothingQuality = 'high';
+    ctx.imageSmoothingQuality = highQuality ? 'high' : 'medium';
   }
 
-  // ==================== LAYER 1: UPPER STAGE BACKDROP ====================
+  const { backdropRect: br, photoRect: pr } = layout;
+
+  // ==================== LAYER 1: STAGE BACKDROP ====================
   ctx.save();
   ctx.beginPath();
-  ctx.rect(0, 0, layout.canvasW, layout.topH);
+  ctx.rect(br.x, br.y, br.w, br.h);
   ctx.clip();
 
   if (state.backgroundMode === 'blur') {
     const blurSrc = cachedBlurCanvas ?? buildBlurredTopCanvas(photoImg, srcW, srcH);
     if (blurSrc) {
-      const pad = Math.round(layout.canvasW * 0.05);
-      ctx.drawImage(blurSrc, -pad, -pad, layout.canvasW + pad * 2, layout.topH + pad * 2);
+      const pad = Math.round(Math.max(br.w, br.h) * 0.06);
+      ctx.drawImage(blurSrc, br.x - pad, br.y - pad, br.w + pad * 2, br.h + pad * 2);
       if (!cachedBlurCanvas) {
         blurSrc.width = 0;
         blurSrc.height = 0;
       }
     } else {
       ctx.fillStyle = '#141720';
-      ctx.fillRect(0, 0, layout.canvasW, layout.topH);
+      ctx.fillRect(br.x, br.y, br.w, br.h);
     }
 
-    const cx = layout.canvasW * 0.5;
-    const cy = layout.topH * 0.5;
+    const cx = br.x + br.w * 0.5;
+    const cy = br.y + br.h * 0.5;
     const grad = ctx.createRadialGradient(
       cx,
       cy,
-      Math.min(layout.canvasW, layout.topH) * 0.18,
+      Math.min(br.w, br.h) * 0.18,
       cx,
       cy,
-      Math.max(layout.canvasW, layout.topH) * 0.8
+      Math.max(br.w, br.h) * 0.82
     );
     grad.addColorStop(0, 'rgba(8, 10, 16, 0.04)');
-    grad.addColorStop(0.65, 'rgba(8, 10, 16, 0.22)');
-    grad.addColorStop(1, 'rgba(5, 7, 12, 0.48)');
+    grad.addColorStop(0.65, 'rgba(8, 10, 16, 0.24)');
+    grad.addColorStop(1, 'rgba(5, 7, 12, 0.52)');
     ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, layout.canvasW, layout.topH);
+    ctx.fillRect(br.x, br.y, br.w, br.h);
   } else {
     ctx.fillStyle = state.solidColor || PAPER_COLOR_PRESETS[0].hex;
-    ctx.fillRect(0, 0, layout.canvasW, layout.topH);
-    const paperGrad = ctx.createLinearGradient(0, 0, 0, layout.topH);
+    ctx.fillRect(br.x, br.y, br.w, br.h);
+    const paperGrad =
+      layout.layoutMode === 'side-by-side'
+        ? ctx.createLinearGradient(br.x, br.y, br.x + br.w, br.y + br.h)
+        : ctx.createLinearGradient(br.x, br.y, br.x, br.y + br.h);
     paperGrad.addColorStop(0, 'rgba(255, 255, 255, 0.10)');
     paperGrad.addColorStop(0.55, 'rgba(255, 255, 255, 0)');
     paperGrad.addColorStop(1, 'rgba(0, 0, 0, 0.07)');
     ctx.fillStyle = paperGrad;
-    ctx.fillRect(0, 0, layout.canvasW, layout.topH);
+    ctx.fillRect(br.x, br.y, br.w, br.h);
   }
   ctx.restore();
 
-  // ==================== LAYER 2: LOWER PRIMARY PHOTO ====================
+  // ==================== LAYER 2: PRIMARY PHOTO ====================
   const mainCrop = computeCoverCropRect(
     srcW,
     srcH,
-    layout.canvasW,
-    layout.bottomH,
+    pr.w,
+    pr.h,
     state.zoom,
     state.panX,
     state.panY
   );
-  ctx.drawImage(
-    photoImg,
-    mainCrop.sx,
-    mainCrop.sy,
-    mainCrop.sw,
-    mainCrop.sh,
-    0,
-    layout.bottomY,
-    layout.canvasW,
-    layout.bottomH
-  );
+  ctx.drawImage(photoImg, mainCrop.sx, mainCrop.sy, mainCrop.sw, mainCrop.sh, pr.x, pr.y, pr.w, pr.h);
 
-  ctx.fillStyle = state.backgroundMode === 'blur' ? 'rgba(255, 255, 255, 0.16)' : 'rgba(0, 0, 0, 0.08)';
-  ctx.fillRect(0, layout.bottomY, layout.canvasW, Math.max(1, Math.round(layout.canvasW * 0.0014)));
+  const seamThickness = Math.max(1, Math.round(layout.canvasW * 0.0012));
+  if (layout.layoutMode === 'side-by-side') {
+    if (state.backgroundMode === 'blur') {
+      const featherW = Math.max(6, Math.round(br.w * 0.06));
+      const seamGrad = ctx.createLinearGradient(br.x - featherW * 0.35, 0, br.x + featherW, 0);
+      seamGrad.addColorStop(0, 'rgba(5, 7, 12, 0)');
+      seamGrad.addColorStop(0.32, 'rgba(5, 7, 12, 0.34)');
+      seamGrad.addColorStop(1, 'rgba(5, 7, 12, 0)');
+      ctx.fillStyle = seamGrad;
+      ctx.fillRect(br.x - featherW * 0.35, 0, featherW * 1.35, layout.canvasH);
+    } else {
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.08)';
+      ctx.fillRect(br.x, 0, seamThickness, layout.canvasH);
+    }
+  } else {
+    ctx.fillStyle =
+      state.backgroundMode === 'blur' ? 'rgba(255, 255, 255, 0.16)' : 'rgba(0, 0, 0, 0.08)';
+    ctx.fillRect(0, pr.y, layout.canvasW, seamThickness);
+  }
 
   // ==================== LAYER 3: LCD SCREEN CONTENT ====================
   const { x: sx, y: sy, w: sw, h: sh, r: sr } = layout.screenRect;
-  const bleed = Math.max(1.2, layout.canvasW * 0.0016);
+  const bleed = Math.max(1.2, layout.canvasW * 0.0014);
   const bx = sx - bleed;
   const by = sy - bleed;
   const bw = sw + bleed * 2;
@@ -515,10 +591,32 @@ export function renderViewfinderPoster({
 
   ctx.save();
   ctx.beginPath();
-  ctx.rect(0, 0, layout.canvasW, layout.topH);
+  ctx.rect(br.x, br.y, br.w, br.h);
   ctx.clip();
+
+  // Fast radial ambient body shadow behind camera (avoids slow GPU alpha-blur on 120Hz preview)
+  if (!highQuality) {
+    const ambCx = dx + dw * 0.5;
+    const ambCy = dy + dh * 0.54;
+    const ambRx = dw * 0.56;
+    const ambRy = dh * 0.52;
+    ctx.save();
+    ctx.translate(ambCx, ambCy);
+    ctx.scale(1, ambRy / Math.max(1, ambRx));
+    const ambientGrad = ctx.createRadialGradient(0, 0, ambRx * 0.25, 0, 0, ambRx);
+    ambientGrad.addColorStop(0, 'rgba(0, 0, 0, 0.34)');
+    ambientGrad.addColorStop(0.7, 'rgba(0, 0, 0, 0.14)');
+    ambientGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = ambientGrad;
+    ctx.beginPath();
+    ctx.arc(0, 0, ambRx, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Grounded floor shadow directly under camera base
   const shadowCx = dx + dw * 0.5;
-  const shadowCy = dy + dh * 0.965;
+  const shadowCy = dy + dh * 0.968;
   const shadowRx = dw * 0.44;
   const shadowRy = Math.max(6, dh * 0.042);
   ctx.translate(shadowCx, shadowCy);
@@ -535,13 +633,15 @@ export function renderViewfinderPoster({
 
   if (deviceImg) {
     ctx.save();
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.34)';
-    ctx.shadowBlur = Math.max(8, layout.canvasW * 0.022);
-    ctx.shadowOffsetX = 0;
-    ctx.shadowOffsetY = Math.max(4, layout.canvasW * 0.012);
-    if (layout.rotated90CCW) {
+    if (highQuality) {
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.36)';
+      ctx.shadowBlur = Math.max(10, layout.canvasW * 0.018);
+      ctx.shadowOffsetX = 0;
+      ctx.shadowOffsetY = Math.max(5, layout.canvasW * 0.009);
+    }
+    if (layout.rotated90CW) {
       ctx.translate(dx + dw * 0.5, dy + dh * 0.5);
-      ctx.rotate(-Math.PI / 2);
+      ctx.rotate(Math.PI / 2);
       ctx.drawImage(deviceImg, -dh * 0.5, -dw * 0.5, dh, dw);
     } else {
       ctx.drawImage(deviceImg, dx, dy, dw, dh);
@@ -561,7 +661,16 @@ export function loadHtmlImage(src: string, useCache = false): Promise<HTMLImageE
   const promise = new Promise<HTMLImageElement>((resolve, reject) => {
     const img = new Image();
     img.crossOrigin = 'anonymous';
-    img.onload = () => resolve(img);
+    img.onload = () => {
+      if (typeof img.decode === 'function') {
+        void img
+          .decode()
+          .catch(() => undefined)
+          .finally(() => resolve(img));
+      } else {
+        resolve(img);
+      }
+    };
     img.onerror = () => {
       if (useCache) imageCache.delete(src);
       reject(new Error(`Failed to load image: ${src}`));
@@ -587,21 +696,26 @@ export async function exportViewfinderPosterJpeg(options: {
   exportWidth?: number;
   quality?: number;
 }): Promise<{ blob: Blob; width: number; height: number }> {
-  const { photoSrc, device, state, exportWidth = 1440, quality = 0.92 } = options;
+  const { photoSrc, device, state, exportWidth, quality = 0.92 } = options;
   const [photoImg, deviceImg] = await Promise.all([
     loadHtmlImage(photoSrc, false),
     loadHtmlImage(device.imageSrc, true),
   ]);
 
+  const srcW = photoImg.naturalWidth || photoImg.width || 1200;
+  const srcH = photoImg.naturalHeight || photoImg.height || 900;
+  const targetWidth = exportWidth ?? (isPortraitPhoto(srcW, srcH) ? 2160 : 1440);
+
   const offCanvas = document.createElement('canvas');
   try {
     const layout = renderViewfinderPoster({
       canvas: offCanvas,
-      canvasW: exportWidth,
+      canvasW: targetWidth,
       photoImg,
       deviceImg,
       device,
       state,
+      highQuality: true,
     });
 
     const blob = await new Promise<Blob>((resolve, reject) => {

@@ -34,6 +34,7 @@ import {
   DEFAULT_POSTER_STATE,
   exportViewfinderPosterJpeg,
   isNativeVerticalDevice,
+  isPortraitPhoto,
   loadHtmlImage,
   PAPER_COLOR_PRESETS,
   releaseCanvasMemory,
@@ -92,10 +93,12 @@ export function ViewfinderStudioModal({
   });
   const rafDrawRef = useRef<number | null>(null);
   const posterStateRef = useRef(posterState);
-  posterStateRef.current = posterState;
 
   // Multi-touch pointer tracker supporting 1-finger tap (toggle chrome), 1-finger pan, and 2-finger pinch zoom
   const pointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
+  if (pointersRef.current.size === 0) {
+    posterStateRef.current = posterState;
+  }
   const gestureRef = useRef<{
     mode: 'idle' | 'single' | 'pinch';
     startX: number;
@@ -147,6 +150,8 @@ export function ViewfinderStudioModal({
 
   const currentPhoto = currentPhotoIndex >= 0 ? photos[currentPhotoIndex] : null;
   const currentDevice = useMemo(() => getCameraDeviceById(deviceId), [deviceId]);
+  const currentDeviceRef = useRef(currentDevice);
+  currentDeviceRef.current = currentDevice;
   const nativeVerticalDevice = useMemo(
     () => isNativeVerticalDevice(currentDevice),
     [currentDevice]
@@ -181,9 +186,9 @@ export function ViewfinderStudioModal({
     setDeviceId(match.device.id);
     setExifMatched(match.matched);
 
-    const isPortraitPhoto = (currentPhoto.height || 0) > (currentPhoto.width || 0) * 1.05;
+    const portrait = isPortraitPhoto(currentPhoto.width, currentPhoto.height);
     const targetOrientation =
-      !isNativeVerticalDevice(match.device) && isPortraitPhoto ? 'portrait' : 'landscape';
+      !isNativeVerticalDevice(match.device) && portrait ? 'portrait' : 'landscape';
 
     setPosterState((prev) => ({
       ...prev,
@@ -194,33 +199,37 @@ export function ViewfinderStudioModal({
     }));
   }, [open, currentPhoto?.id]);
 
-  // Draw lightweight 120Hz preview strictly using local thumbnail + cached WebP shell
+  // Draw lightweight 120Hz preview strictly using local thumbnail + cached WebP shell.
+  // Reads refs directly so continuous pan/pinch gestures redraw on rAF with zero React re-renders.
   const schedulePreviewDraw = useCallback(() => {
     if (typeof window === 'undefined') return;
-    if (rafDrawRef.current !== null) {
-      cancelAnimationFrame(rafDrawRef.current);
-    }
+    if (rafDrawRef.current !== null) return;
     rafDrawRef.current = requestAnimationFrame(() => {
       rafDrawRef.current = null;
       const canvas = canvasRef.current;
       const photoImg = loadedPhotoImgRef.current;
       if (!canvas || !photoImg) return;
 
+      const srcW = photoImg.naturalWidth || photoImg.width || 1200;
+      const srcH = photoImg.naturalHeight || photoImg.height || 900;
+      const sideBySide = isPortraitPhoto(srcW, srcH);
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const maxPreviewW = sideBySide ? 720 : 600;
       const previewWidth = Math.round(
-        Math.min(640, Math.max(360, (window.innerWidth || 360) * 0.94 * dpr))
+        Math.min(maxPreviewW, Math.max(360, (window.innerWidth || 360) * 0.94 * dpr))
       );
       renderViewfinderPoster({
         canvas,
         canvasW: previewWidth,
         photoImg,
         deviceImg: loadedDeviceImgRef.current,
-        device: currentDevice,
-        state: posterState,
+        device: currentDeviceRef.current,
+        state: posterStateRef.current,
         cachedBlurCanvas: blurCacheRef.current.canvas,
+        highQuality: false,
       });
     });
-  }, [currentDevice, posterState]);
+  }, []);
 
   const currentThumbUrl = currentPhoto ? thumbUrls[currentPhoto.id] || '' : '';
   useEffect(() => {
@@ -363,7 +372,10 @@ export function ViewfinderStudioModal({
       const dist = Math.max(12, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y));
       const ratio = dist / Math.max(12, g.pinchStartDist);
       const nextZoom = clamp(Number((g.pinchStartZoom * ratio).toFixed(3)), 1, 3);
-      setPosterState((prev) => (prev.zoom === nextZoom ? prev : { ...prev, zoom: nextZoom }));
+      if (posterStateRef.current.zoom !== nextZoom) {
+        posterStateRef.current = { ...posterStateRef.current, zoom: nextZoom };
+        schedulePreviewDraw();
+      }
       return;
     }
 
@@ -377,11 +389,10 @@ export function ViewfinderStudioModal({
       const sensitivity = 2.4;
       const nextPanX = clamp(g.basePanX + (dx / g.rectW) * sensitivity, -1, 1);
       const nextPanY = clamp(g.basePanY + (dy / g.rectH) * sensitivity, -1, 1);
-      setPosterState((prev) =>
-        prev.panX === nextPanX && prev.panY === nextPanY
-          ? prev
-          : { ...prev, panX: nextPanX, panY: nextPanY }
-      );
+      if (posterStateRef.current.panX !== nextPanX || posterStateRef.current.panY !== nextPanY) {
+        posterStateRef.current = { ...posterStateRef.current, panX: nextPanX, panY: nextPanY };
+        schedulePreviewDraw();
+      }
     }
   };
 
@@ -399,10 +410,21 @@ export function ViewfinderStudioModal({
     const g = gestureRef.current;
     if (pointersRef.current.size === 0) {
       const isCleanTap = g.mode === 'single' && !g.moved && !g.hadPinch;
+      const hadTransform = g.moved || g.hadPinch;
       gestureRef.current.mode = 'idle';
       if (isCleanTap) {
         void triggerLightHaptic();
         setChromeHidden((v) => !v);
+      } else if (hadTransform) {
+        // Commit final ref-driven gesture transform to React state once (zero mid-gesture re-renders)
+        const committed = posterStateRef.current;
+        setPosterState((prev) =>
+          prev.zoom === committed.zoom &&
+          prev.panX === committed.panX &&
+          prev.panY === committed.panY
+            ? prev
+            : committed
+        );
       }
     } else if (pointersRef.current.size === 1) {
       // Transition smoothly from pinch back to 1-finger pan without jumping
@@ -473,8 +495,7 @@ export function ViewfinderStudioModal({
       const { blob } = await exportViewfinderPosterJpeg({
         photoSrc: sourceUrl,
         device: currentDevice,
-        state: posterState,
-        exportWidth: 1440,
+        state: posterStateRef.current,
         quality: 0.92,
       });
 

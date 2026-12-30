@@ -56,6 +56,7 @@ for (const [dir, legacyPx, adaptivePx] of mipmaps) {
   const fullDir = path.join(resRoot, dir);
   assertPngSize(path.join(fullDir, 'ic_launcher.png'), legacyPx, legacyPx);
   assertPngSize(path.join(fullDir, 'ic_launcher_round.png'), legacyPx, legacyPx);
+  assertPngSize(path.join(fullDir, 'ic_launcher_background.png'), adaptivePx, adaptivePx);
   assertPngSize(path.join(fullDir, 'ic_launcher_foreground.png'), adaptivePx, adaptivePx);
 }
 
@@ -63,10 +64,13 @@ for (const [dir, legacyPx, adaptivePx] of mipmaps) {
 assertPngSize(path.join(resRoot, 'drawable-nodpi/ic_splash_logo.png'), 576, 576);
 assertPngSize(path.resolve('public/app-icon.png'), 512, 512);
 
-// Guard adaptive icon XML wiring against regression back to legacy vector drawable
+// Guard adaptive icon XML wiring against regression back to legacy vector or flat background
 for (const xmlName of ['ic_launcher.xml', 'ic_launcher_round.xml']) {
   const xmlPath = path.join(resRoot, 'mipmap-anydpi-v26', xmlName);
   const xml = fs.readFileSync(xmlPath, 'utf8');
+  if (!xml.includes('@mipmap/ic_launcher_background')) {
+    throw new Error(`${xmlPath} must reference @mipmap/ic_launcher_background`);
+  }
   if (!xml.includes('@mipmap/ic_launcher_foreground')) {
     throw new Error(`${xmlPath} must reference @mipmap/ic_launcher_foreground`);
   }

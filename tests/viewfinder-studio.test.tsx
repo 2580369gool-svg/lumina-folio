@@ -88,14 +88,19 @@ describe('Viewfinder Poster Studio (取景印相)', () => {
     expect(rnd.id).not.toBe(CAMERA_DEVICES[0].id);
   });
 
-  it('computes consistent poster geometry and bounded cover-crop coordinates across aspects & zoom', () => {
+  it('computes consistent poster geometry across landscape top-bottom and portrait side-by-side layouts', () => {
     const device = CAMERA_DEVICES[0];
+    // Landscape photo (4000x3000) stays top-bottom
     const layout45 = computePosterLayout(1440, 4000, 3000, device, '4:5');
+    expect(layout45.layoutMode).toBe('top-bottom');
     expect(layout45.bottomH).toBe(1800);
+    expect(layout45.photoRect.y).toBe(layout45.topH);
+    expect(layout45.backdropRect.y).toBe(0);
     expect(layout45.screenRect.w).toBeGreaterThan(100);
     expect(layout45.screenRect.h).toBeGreaterThan(100);
 
-    const layoutSquare = computePosterLayout(1440, 4000, 3000, device, '1:1');
+    const layoutSquare = computePosterLayout(1440, 3000, 3000, device, '1:1');
+    expect(layoutSquare.layoutMode).toBe('top-bottom');
     expect(layoutSquare.bottomH).toBe(1440);
 
     const crop = computeCoverCropRect(4000, 3000, 1440, 1800, 2.8, 1, -1);
@@ -104,11 +109,30 @@ describe('Viewfinder Poster Studio (取景印相)', () => {
     expect(crop.sx + crop.sw).toBeLessThanOrEqual(4000.01);
     expect(crop.sy + crop.sh).toBeLessThanOrEqual(3000.01);
 
-    // 90deg CCW portrait grip rotates landscape camera (1200x895) into portrait (h > w) and LCD into portrait (h > w)
-    const portraitLayout = computePosterLayout(1440, 3000, 4000, device, '4:5', 'portrait');
-    expect(portraitLayout.rotated90CCW).toBe(true);
+    // Portrait photo (2000x3000) automatically switches to left-photo / right-camera side-by-side layout
+    // with 90deg CW portrait grip (grip at bottom, EVF on right, LCD in upper-left)
+    const portraitLayout = computePosterLayout(2160, 2000, 3000, device, 'original', 'portrait');
+    expect(portraitLayout.layoutMode).toBe('side-by-side');
+    expect(portraitLayout.photoRect.x).toBe(0);
+    expect(portraitLayout.photoRect.w).toBe(1080);
+    expect(portraitLayout.backdropRect.x).toBe(1080);
+    expect(portraitLayout.backdropRect.w).toBe(1080);
+    expect(portraitLayout.canvasH).toBe(1620);
+    expect(portraitLayout.rotated90CW).toBe(true);
+    expect(portraitLayout.deviceRect.x).toBeGreaterThan(portraitLayout.backdropRect.x);
     expect(portraitLayout.deviceRect.h).toBeGreaterThan(portraitLayout.deviceRect.w);
     expect(portraitLayout.screenRect.h).toBeGreaterThan(portraitLayout.screenRect.w);
+    expect(portraitLayout.screenRect.x).toBeGreaterThanOrEqual(portraitLayout.deviceRect.x);
+    expect(portraitLayout.screenRect.x + portraitLayout.screenRect.w).toBeLessThanOrEqual(
+      portraitLayout.deviceRect.x + portraitLayout.deviceRect.w
+    );
+
+    // Native vertical camera (DJI Osmo Pocket 3) stays upright (0deg) in side-by-side portrait mode
+    const pocket3 = CAMERA_DEVICES.find((d) => d.id === 'dji-osmo-pocket-3')!;
+    const pocketLayout = computePosterLayout(2160, 2000, 3000, pocket3, 'original', 'landscape');
+    expect(pocketLayout.layoutMode).toBe('side-by-side');
+    expect(pocketLayout.rotated90CW).toBe(false);
+    expect(pocketLayout.deviceRect.x).toBeGreaterThan(pocketLayout.backdropRect.x);
   });
 
   it('renders ViewfinderStudioModal with EXIF auto-match, tap-to-hide UI, 90deg portrait grip & large photo picker preview', () => {

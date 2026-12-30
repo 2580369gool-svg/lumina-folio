@@ -1,23 +1,34 @@
 #!/usr/bin/env python3
 """
-Generate all Android (Adaptive + Legacy + Splash) and Web icon assets for
-流光影集 (Lumina Folio) directly from the 2048x2048 master artwork.
+Generate all Android (True Two-Layer Adaptive + Legacy + Splash) and Web icon
+assets for 流光影集 (Lumina Folio) directly from the 2048x2048 master artwork.
 
-Design goals:
-- Preserve 100% of the master artwork's exact proportions (w=54.7%, h=64.9%)
-  inside the visible 72x72dp Android Adaptive Icon viewport.
-- Apply a uniform-width brushed champagne-titanium metallic rim matched to the
-  reference mockup, using exact first-order SDF anti-aliasing on an iOS/ColorOS
-  continuous squircle (n = 4.45).
-- Extend the metallic rim cleanly into the outer Android 108dp bleed zone so
-  ColorOS squircle masking and press/drag parallax never expose black gaps or
-  clipped corners.
+ColorOS 17 / Android 14+ Morph-Safe Design:
+- During ColorOS app open/exit animations, the launcher morphs a tall 9:20
+  window into the 1:1 icon (uncovering the top/bottom 18dp bleed zones of the
+  108x108dp adaptive icon) AND slides <foreground> independently over
+  <background> for 3D spring rebound.
+- Therefore:
+  1. <background> (`ic_launcher_background.png`, 108x108dp) is a 100% seamless,
+     borderless dark-slate obsidian gradient fitted directly to the master
+     artwork's backdrop — ZERO outer rim or bleed halo that could peek out as
+     a "second layer" during open/exit morphs.
+  2. <foreground> (`ic_launcher_foreground.png`, 108x108dp RGBA) cleanly
+     isolates the champagne-titanium L-frame + recessed darkroom + prism beam
+     with exact inverse-alpha compositing so that:
+       - At rest: foreground over background reproduces the master artwork
+         seamlessly.
+       - During open/exit parallax & vertical morph: ONLY the glowing L-frame
+         emblem glides smoothly over continuous dark obsidian with zero box
+         seams or ghost layers.
+  3. Android 12+ Cold Splash (`ic_splash_logo.png`) floats the clean L-frame
+     prism emblem on matching dark obsidian `#141922` (no awkward square box
+     inside a circular splash mask).
 """
 
 from __future__ import annotations
 
 import argparse
-import math
 import os
 from pathlib import Path
 
@@ -25,319 +36,338 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
 
-# Measured 8-compass champagne-titanium metallic rim stops from target mockup
-# Angle convention: atan2(y, x) in degrees, 0=Right, 90=Bottom, 180/-180=Left, -90=Top
-RIM_ANGLE_STOPS_DEG = np.array(
-    [-180.0, -135.0, -90.0, -45.0, 0.0, 45.0, 90.0, 135.0, 180.0],
-    dtype=np.float32,
-)
-RIM_COLOR_STOPS_RGB = np.array(
-    [
-        [136, 122, 106],  # -180 Left (sleek satin bronze)
-        [238, 228, 214],  # -135 Top-Left (primary specular key light)
-        [196, 180, 162],  #  -90 Top
-        [176, 163, 146],  #  -45 Top-Right
-        [128, 114, 98],   #    0 Right (sleek satin bronze)
-        [184, 168, 152],  #   45 Bottom-Right (secondary warm bounce light)
-        [106, 94, 83],    #   90 Bottom
-        [102, 92, 82],    #  135 Bottom-Left (deepest bronze shadow)
-        [136, 122, 106],  #  180 Left
-    ],
-    dtype=np.float32,
-)
-
-
-def squircle_sdf(size: int, r_vis: float, n: float = 4.45) -> tuple[np.ndarray, np.ndarray]:
+def fit_smooth_background(master_rgb: np.ndarray, full_size: int, vis_size: int) -> np.ndarray:
     """
-    Compute first-order Euclidean signed distance (in pixels) to the superellipse
-    (|x/r_vis|^n + |y/r_vis|^n)^(1/n) = 1.0, plus polar angle in degrees.
-    Negative = inside squircle, 0 = on squircle boundary, positive = outside.
+    Fit a smooth 2D quadratic dark-slate gradient to the clean background
+    pixels of the master artwork (excluding the L-frame and bottom-right
+    rainbow beam) and evaluate it seamlessly across the entire 108x108dp canvas.
     """
-    coords = np.arange(size, dtype=np.float32) - (size - 1) / 2.0
-    yy, xx = np.meshgrid(coords, coords, indexing="ij")
-
-    ax = np.abs(xx) / r_vis
-    ay = np.abs(yy) / r_vis
-
-    eps = 1e-7
-    s_pow = np.power(ax, n) + np.power(ay, n)
-    s = np.power(np.maximum(s_pow, eps), 1.0 / n)
-
-    # Exact gradient magnitude |grad(s)| for uniform rim thickness around corners
-    scale = np.power(np.maximum(s, eps), 1.0 - n) / r_vis
-    ds_dx = scale * np.power(np.maximum(ax, eps), n - 1.0)
-    ds_dy = scale * np.power(np.maximum(ay, eps), n - 1.0)
-    grad_mag = np.sqrt(ds_dx * ds_dx + ds_dy * ds_dy)
-    grad_mag = np.maximum(grad_mag, 1.0 / r_vis)
-
-    sdf_px = (s - 1.0) / grad_mag
-    angles_deg = np.degrees(np.arctan2(yy, xx)).astype(np.float32)
-    return sdf_px, angles_deg
-
-
-def circle_sdf(size: int, radius: float) -> tuple[np.ndarray, np.ndarray]:
-    coords = np.arange(size, dtype=np.float32) - (size - 1) / 2.0
-    yy, xx = np.meshgrid(coords, coords, indexing="ij")
-    dist = np.sqrt(xx * xx + yy * yy)
-    angles_deg = np.degrees(np.arctan2(yy, xx)).astype(np.float32)
-    return dist - radius, angles_deg
-
-
-def evaluate_rim_rgb(
-    angles_deg: np.ndarray,
-    sdf_px: np.ndarray,
-    rim_width: float,
-    extend_outward: bool = False,
-) -> np.ndarray:
-    """
-    Generate realistic brushed champagne-titanium metallic rim RGB across
-    sdf_px in [-rim_width, 0] (and optionally extended outward for Android bleed).
-    """
-    h, w = angles_deg.shape
-    flat_ang = angles_deg.ravel()
-    rim_rgb = np.empty((h * w, 3), dtype=np.float32)
-    for c in range(3):
-        rim_rgb[:, c] = np.interp(flat_ang, RIM_ANGLE_STOPS_DEG, RIM_COLOR_STOPS_RGB[:, c])
-    rim_rgb = rim_rgb.reshape(h, w, 3)
-
-    # Cross-section bevel profile: t=0 at inner rim edge, t=1 at outer visible edge (sdf=0)
-    t = np.clip((sdf_px + rim_width) / max(rim_width, 1e-5), 0.0, 1.0)
-
-    # Machined chamfer highlight: crisp bright inner shoulder + silky satin outer bevel
-    bevel = (
-        0.92
-        + 0.16 * np.exp(-((t - 0.18) / 0.16) ** 2)  # inner specular ridge
-        + 0.06 * np.sin(t * math.pi)                # subtle dome sheen
-        - 0.10 * np.power(t, 2.4)                   # gentle outer bevel roll-off
+    h, w, _ = master_rgb.shape
+    # Sample clean background strips: top edge, left edge, top-right corner, bottom-left corner
+    yy_m, xx_m = np.meshgrid(
+        np.linspace(-1.0, 1.0, h, dtype=np.float32),
+        np.linspace(-1.0, 1.0, w, dtype=np.float32),
+        indexing="ij",
     )
 
-    if extend_outward:
-        # Beyond sdf_px > 0 (hidden OS bleed), smoothly keep the metallic tone
-        # for ~45px (covers any ColorOS squircle variation or parallax shift),
-        # then softly darken toward obsidian near the 108dp edge.
-        outer_fade = np.clip((sdf_px - 42.0) / 90.0, 0.0, 1.0)
-        bevel = np.where(sdf_px > 0.0, 0.90 * (1.0 - 0.65 * outer_fade), bevel)
+    # Mask of known pure-background pixels in the master image (away from frame & BR prism beam)
+    bg_mask = (
+        (yy_m < -0.72)  # top strip
+        | (xx_m < -0.66)  # left strip
+        | ((xx_m > 0.68) & (yy_m < 0.05))  # upper-right strip
+        | ((yy_m > 0.72) & (xx_m < 0.15))  # lower-left strip
+    )
+    # Exclude any stray bright pixels just in case
+    lum = master_rgb.mean(axis=2)
+    bg_mask &= lum < 75.0
 
-    # Fine deterministic micro-brushed sheen along the rim
-    rng = np.random.default_rng(20261230)
-    grain = rng.normal(0.0, 1.6, size=(h, w, 1)).astype(np.float32)
-    shaded = np.clip(rim_rgb * bevel[:, :, None] + grain, 0.0, 255.0)
-    return shaded
+    xs = xx_m[bg_mask]
+    ys = yy_m[bg_mask]
+    # 2D quadratic polynomial basis: [1, x, y, x^2, xy, y^2]
+    A = np.column_stack([np.ones_like(xs), xs, ys, xs * xs, xs * ys, ys * ys])
+
+    # Coordinate grid of the full 108dp canvas in the same normalized space
+    # where [-1, 1] corresponds to the central vis_size (72dp) viewport.
+    scale = full_size / float(vis_size)  # 1.5 for 108dp / 72dp
+    coords = np.linspace(-scale, scale, full_size, dtype=np.float32)
+    yy_f, xx_f = np.meshgrid(coords, coords, indexing="ij")
+    # Gently clamp extrapolation beyond [-1.25, 1.25] so corners never blow up quadratically
+    xf_c = np.clip(xx_f, -1.25, 1.25)
+    yf_c = np.clip(yy_f, -1.25, 1.25)
+    A_full = np.column_stack(
+        [
+            np.ones(full_size * full_size, dtype=np.float32),
+            xf_c.ravel(),
+            yf_c.ravel(),
+            (xf_c * xf_c).ravel(),
+            (xf_c * yf_c).ravel(),
+            (yf_c * yf_c).ravel(),
+        ]
+    )
+
+    bg_full = np.empty((full_size, full_size, 3), dtype=np.float32)
+    for c in range(3):
+        coef, *_ = np.linalg.lstsq(A, master_rgb[:, :, c][bg_mask], rcond=None)
+        plane = (A_full @ coef).reshape(full_size, full_size)
+        bg_full[:, :, c] = np.clip(plane, 12.0, 68.0)
+
+    return bg_full
 
 
-def build_squircle_icon(master: Image.Image, size: int = 1024, rim_ratio: float = 0.0138, n: float = 4.85) -> Image.Image:
+def build_adaptive_layers(master: Image.Image, full_size: int = 1536) -> tuple[Image.Image, Image.Image, Image.Image]:
     """
-    Build standalone RGBA squircle icon matching the target mockup:
-    - Full-bleed master artwork inside the squircle
-    - Recessed dark inner groove right inside the rim
-    - Uniform brushed champagne-titanium outer rim
-    - Smooth anti-aliased transparent exterior
-    """
-    base = master.convert("RGB").resize((size, size), Image.Resampling.LANCZOS)
-    base_arr = np.array(base, dtype=np.float32)
-
-    r_vis = size / 2.0
-    rim_w = size * rim_ratio  # ~15.9px on 1024px (matches 12px/824 = 1.46%)
-    sdf_px, angles_deg = squircle_sdf(size, r_vis - 0.5, n=n)
-
-    # Recessed dark bevel just inside the metallic rim (2.5px soft darkening)
-    inner_groove = np.exp(-((sdf_px + rim_w + 1.8) / 2.2) ** 2) * (sdf_px < -rim_w + 0.5)
-    art = base_arr * (1.0 - 0.30 * inner_groove[:, :, None])
-
-    rim_rgb = evaluate_rim_rgb(angles_deg, sdf_px, rim_w, extend_outward=False)
-
-    # Anti-aliased blend from artwork to metallic rim at sdf = -rim_w
-    rim_blend = np.clip((sdf_px + rim_w + 0.75) / 1.5, 0.0, 1.0)
-    composed_rgb = art * (1.0 - rim_blend[:, :, None]) + rim_rgb * rim_blend[:, :, None]
-
-    # Anti-aliased outer squircle alpha at sdf = 0
-    alpha = np.clip((0.75 - sdf_px) / 1.5, 0.0, 1.0) * 255.0
-
-    rgba = np.dstack([np.clip(composed_rgb, 0, 255), alpha]).astype(np.uint8)
-    return Image.fromarray(rgba, mode="RGBA")
-
-
-def build_round_icon(master: Image.Image, size: int = 512, rim_ratio: float = 0.017) -> Image.Image:
-    """Build legacy circular icon with matching brushed champagne-titanium rim."""
-    # Scale artwork slightly to 0.94x inside circle so L-frame corners breathe cleanly
-    bg_color = (20, 25, 34)
-    canvas = Image.new("RGB", (size, size), bg_color)
-    inner_sz = int(round(size * 0.94))
-    resized = master.convert("RGB").resize((inner_sz, inner_sz), Image.Resampling.LANCZOS)
-    offset = (size - inner_sz) // 2
-    canvas.paste(resized, (offset, offset))
-    base_arr = np.array(canvas, dtype=np.float32)
-
-    r_vis = size / 2.0 - 0.5
-    rim_w = size * rim_ratio
-    sdf_px, angles_deg = circle_sdf(size, r_vis)
-
-    inner_groove = np.exp(-((sdf_px + rim_w + 1.4) / 1.8) ** 2) * (sdf_px < -rim_w + 0.5)
-    art = base_arr * (1.0 - 0.30 * inner_groove[:, :, None])
-
-    rim_rgb = evaluate_rim_rgb(angles_deg, sdf_px, rim_w, extend_outward=False)
-    rim_blend = np.clip((sdf_px + rim_w + 0.75) / 1.5, 0.0, 1.0)
-    composed_rgb = art * (1.0 - rim_blend[:, :, None]) + rim_rgb * rim_blend[:, :, None]
-    alpha = np.clip((0.75 - sdf_px) / 1.5, 0.0, 1.0) * 255.0
-
-    rgba = np.dstack([np.clip(composed_rgb, 0, 255), alpha]).astype(np.uint8)
-    return Image.fromarray(rgba, mode="RGBA")
-
-
-def build_adaptive_foreground(master: Image.Image, full_size: int = 1536, rim_ratio: float = 0.0145, n: float = 4.75) -> Image.Image:
-    """
-    Build Android Adaptive Icon 108x108dp foreground image.
-    - Visible Android/ColorOS viewport is the central 72x72dp (2/3 of full_size = 1024px).
-    - Master artwork is placed 1:1 into that 72x72dp viewport so proportions match
-      the target mockup exactly.
-    - Champagne-titanium metallic rim starts just inside 72dp (at 69.6dp) and
-      extends seamlessly outward into the 18dp OS bleed zone so ColorOS squircle
-      masking and press/drag parallax always show a clean, unbroken metallic rim.
+    Build cleanly separated 108x108dp Adaptive Icon layers:
+    - bg_img: seamless full-bleed dark-slate obsidian RGB background
+    - fg_img: transparent RGBA foreground with exact 6-vertex L-frame polygon +
+      pure-black drop shadow + pure luminous prism beam (ZERO trapped slate
+      background halo when ColorOS shifts foreground or shows cold splash!)
+    - full_composed: exact full-bleed composite (108x108dp)
     """
     vis_size = int(round(full_size * (72.0 / 108.0)))  # 1024 when full_size=1536
     pad = (full_size - vis_size) // 2
 
-    # Place master artwork in the central 72dp viewport, clamping edge pixels outward
-    # underneath the metallic bleed (only used near the inner edge before rim starts).
-    vis_art = master.convert("RGB").resize((vis_size, vis_size), Image.Resampling.LANCZOS)
-    vis_arr = np.array(vis_art, dtype=np.float32)
-    padded_arr = np.pad(vis_arr, ((pad, full_size - vis_size - pad), (pad, full_size - vis_size - pad), (0, 0)), mode="edge")
+    master_vis = master.convert("RGB").resize((vis_size, vis_size), Image.Resampling.LANCZOS)
+    master_arr = np.array(master_vis, dtype=np.float32)
 
-    r_vis = vis_size / 2.0
-    rim_w = vis_size * rim_ratio  # ~16.9px on 1024px visible viewport (~1.19dp on 72dp)
-    sdf_px, angles_deg = squircle_sdf(full_size, r_vis, n=n)
+    # 1. Seamless 108dp background plane fitted to master's dark slate
+    bg_arr = fit_smooth_background(master_arr, full_size, vis_size)
+    bg_vis = bg_arr[pad : pad + vis_size, pad : pad + vis_size]
 
-    # Dark inner groove just inside the metallic rim
-    inner_groove = np.exp(-((sdf_px + rim_w + 1.8) / 2.2) ** 2) * (sdf_px < -rim_w + 0.5)
-    art = padded_arr * (1.0 - 0.30 * inner_groove[:, :, None])
+    # 2. Exact 6-vertex outer polygon of the champagne-titanium L-frame
+    #    (measured directly on 2048x2048 master artwork; tight to outer bevel)
+    poly_norm = [
+        (0.3465, 0.1748),  # top-left chamfer start
+        (0.7715, 0.1748),  # top-right corner
+        (0.7715, 0.6540),  # right vertical lower tip (just past prism exit)
+        (0.5995, 0.8248),  # bottom-right miter corner
+        (0.2232, 0.8248),  # bottom-left corner
+        (0.2232, 0.2975),  # left vertical top (chamfer end)
+    ]
+    # Supersample 4x for silky anti-aliased polygon edge
+    ss = 4
+    poly_hi = Image.new("L", (vis_size * ss, vis_size * ss), 0)
+    pts_hi = [(x * vis_size * ss, y * vis_size * ss) for x, y in poly_norm]
+    ImageDraw.Draw(poly_hi).polygon(pts_hi, fill=255)
+    poly_mask = np.array(poly_hi.resize((vis_size, vis_size), Image.Resampling.LANCZOS), dtype=np.float32) / 255.0
 
-    rim_rgb = evaluate_rim_rgb(angles_deg, sdf_px, rim_w, extend_outward=True)
+    # Slightly feather outer 1px of polygon for seamless blend into cast shadow/glow
+    poly_dilated = np.array(
+        poly_hi.filter(ImageFilter.MaxFilter(9)).resize((vis_size, vis_size), Image.Resampling.LANCZOS),
+        dtype=np.float32,
+    ) / 255.0
 
-    # Blend smoothly from artwork -> metallic rim at sdf = -rim_w
-    rim_blend = np.clip((sdf_px + rim_w + 0.85) / 1.7, 0.0, 1.0)
-    composed_rgb = art * (1.0 - rim_blend[:, :, None]) + rim_rgb * rim_blend[:, :, None]
+    # 3. Outside the L-frame polygon, decompose residual (master - bg) cleanly into:
+    #    (a) Pure luminous prism glow (where master > bg)
+    #    (b) Pure dark cast drop shadow (where master < bg, localized near the frame)
+    diff = master_arr - bg_vis
+    pos_diff = np.maximum(diff, 0.0)
+    neg_diff = np.maximum(-diff, 0.0)
 
-    return Image.fromarray(np.clip(composed_rgb, 0, 255).astype(np.uint8), mode="RGB")
+    # Subtract tiny JPEG compression noise floor (<= 3.0) so background outside is 100% alpha=0
+    # while preserving the full richness of the cyan/violet/amber prism tail.
+    pos_clean = np.maximum(pos_diff - 3.0, 0.0)
+    pos_peak = pos_clean.max(axis=2)
+
+    # Soft radial distance fade ONLY near the very outer rim of the 72dp viewport
+    yy_v, xx_v = np.meshgrid(
+        np.linspace(0.0, 1.0, vis_size, dtype=np.float32),
+        np.linspace(0.0, 1.0, vis_size, dtype=np.float32),
+        indexing="ij",
+    )
+    edge_dist = np.minimum(np.minimum(xx_v, 1.0 - xx_v), np.minimum(yy_v, 1.0 - yy_v))
+    edge_fade = np.clip((edge_dist - 0.005) / 0.055, 0.0, 1.0)
+    edge_fade = edge_fade * edge_fade * (3.0 - 2.0 * edge_fade)
+
+    # Prism beam straight-alpha: F_beam = clip(B + L / a, 0, 255)
+    a_beam = np.clip(pos_peak / 170.0, 0.0, 1.0) * edge_fade
+    beam_rgb = np.clip(bg_vis + pos_clean / np.maximum(a_beam, 1e-4)[:, :, None], 0.0, 255.0)
+
+    # Soft dark cast shadow just outside the L-frame (within ~4% of frame boundary)
+    shadow_zone_img = Image.fromarray(np.clip(poly_dilated * 255.0, 0, 255).astype(np.uint8), mode="L")
+    shadow_zone_img = shadow_zone_img.filter(ImageFilter.GaussianBlur(radius=vis_size * 0.032))
+    shadow_zone = np.clip(np.array(shadow_zone_img, dtype=np.float32) / 255.0 * 2.2, 0.0, 1.0)
+
+    neg_lum = np.maximum(neg_diff.mean(axis=2) - 3.5, 0.0)
+    bg_lum = np.maximum(bg_vis.mean(axis=2), 18.0)
+    a_shadow = np.clip(neg_lum / bg_lum, 0.0, 0.82) * shadow_zone * (1.0 - poly_mask) * edge_fade
+
+    # Combine outside layers (beam over pure-black shadow)
+    out_alpha = np.clip(a_beam + a_shadow * (1.0 - a_beam), 0.0, 1.0)
+    out_rgb = np.where(
+        out_alpha[:, :, None] > 1e-4,
+        (beam_rgb * a_beam[:, :, None]) / np.maximum(out_alpha, 1e-4)[:, :, None],
+        0.0,
+    )
+
+    # Final foreground: exact master pixels inside L-frame polygon over decomposed exterior
+    fg_alpha_vis = np.clip(poly_mask + out_alpha * (1.0 - poly_mask), 0.0, 1.0)
+    fg_rgb_vis = np.where(
+        fg_alpha_vis[:, :, None] > 1e-4,
+        (master_arr * poly_mask[:, :, None] + out_rgb * (out_alpha * (1.0 - poly_mask))[:, :, None])
+        / np.maximum(fg_alpha_vis, 1e-4)[:, :, None],
+        0.0,
+    )
+
+    # Assemble 108x108dp transparent RGBA foreground
+    fg_full = np.zeros((full_size, full_size, 4), dtype=np.uint8)
+    fg_full[pad : pad + vis_size, pad : pad + vis_size, :3] = np.clip(fg_rgb_vis, 0, 255).astype(np.uint8)
+    fg_full[pad : pad + vis_size, pad : pad + vis_size, 3] = np.clip(fg_alpha_vis * 255.0, 0, 255).astype(np.uint8)
+
+    bg_img = Image.fromarray(np.clip(bg_arr, 0, 255).astype(np.uint8), mode="RGB")
+    fg_img = Image.fromarray(fg_full, mode="RGBA")
+
+    # Full-bleed composite (108dp) for verification
+    comp = Image.alpha_composite(bg_img.convert("RGBA"), fg_img).convert("RGB")
+    return bg_img, fg_img, comp
 
 
-def build_splash_icon(squircle_1024: Image.Image, canvas_size: int = 576) -> Image.Image:
+def squircle_alpha(size: int, n: float = 4.6) -> np.ndarray:
+    coords = np.arange(size, dtype=np.float32) - (size - 1) / 2.0
+    yy, xx = np.meshgrid(coords, coords, indexing="ij")
+    r_vis = size / 2.0 - 0.5
+    ax = np.abs(xx) / r_vis
+    ay = np.abs(yy) / r_vis
+    eps = 1e-7
+    s = np.power(np.maximum(np.power(ax, n) + np.power(ay, n), eps), 1.0 / n)
+    scale = np.power(np.maximum(s, eps), 1.0 - n) / r_vis
+    grad = np.sqrt((scale * np.power(np.maximum(ax, eps), n - 1.0)) ** 2 + (scale * np.power(np.maximum(ay, eps), n - 1.0)) ** 2)
+    sdf = (s - 1.0) / np.maximum(grad, 1.0 / r_vis)
+    return np.clip((0.75 - sdf) / 1.5, 0.0, 1.0)
+
+
+def build_legacy_squircle(master: Image.Image, size: int = 512) -> Image.Image:
+    """Clean borderless squircle icon for Web favicon & legacy non-adaptive launchers."""
+    base = master.convert("RGB").resize((size, size), Image.Resampling.LANCZOS)
+    arr = np.array(base, dtype=np.uint8)
+    alpha = (squircle_alpha(size, n=4.6) * 255.0).astype(np.uint8)
+    return Image.fromarray(np.dstack([arr, alpha]), mode="RGBA")
+
+
+def build_legacy_round(master: Image.Image, size: int = 512) -> Image.Image:
+    """Clean borderless circular legacy icon."""
+    base = master.convert("RGB").resize((size, size), Image.Resampling.LANCZOS)
+    arr = np.array(base, dtype=np.uint8)
+    coords = np.arange(size, dtype=np.float32) - (size - 1) / 2.0
+    yy, xx = np.meshgrid(coords, coords, indexing="ij")
+    dist = np.sqrt(xx * xx + yy * yy)
+    alpha = np.clip((size / 2.0 - 0.5 - dist + 0.75) / 1.5, 0.0, 1.0) * 255.0
+    return Image.fromarray(np.dstack([arr, alpha.astype(np.uint8)]), mode="RGBA")
+
+
+def build_splash_logo(fg_1536: Image.Image, canvas_size: int = 576) -> Image.Image:
     """
-    Build Android 12+ SplashScreen animated icon (240x240dp canvas; safe visible
-    center circle is diameter 160dp = 66.7%).
-    Place the champagne-rimmed squircle icon cleanly centered inside the safe circle
-    (52% width -> diagonal stays strictly inside 66.7% circle) with soft ambient shadow.
+    Build Android 12+ Cold Launch SplashScreen animated icon (240x240dp canvas;
+    safe visible center circle is 160dp = 66.7%).
+    Floats ONLY the clean L-frame + prism light emblem cleanly in the center —
+    no square box or outer border, so cold launch melts seamlessly into the darkroom UI.
     """
+    # Crop central 72dp viewport of transparent foreground and scale into 62% of splash canvas
+    vis = int(round(fg_1536.width * (72.0 / 108.0)))
+    pad = (fg_1536.width - vis) // 2
+    emblem = fg_1536.crop((pad, pad, pad + vis, pad + vis))
+
+    target_sz = int(round(canvas_size * 0.62))
+    emblem_resized = emblem.resize((target_sz, target_sz), Image.Resampling.LANCZOS)
     canvas = Image.new("RGBA", (canvas_size, canvas_size), (0, 0, 0, 0))
-    icon_sz = int(round(canvas_size * 0.50))  # 288px -> corner-to-corner ~350px < 384px safe circle
-    icon = squircle_1024.resize((icon_sz, icon_sz), Image.Resampling.LANCZOS)
-
-    # Soft dark drop shadow underneath floating icon
-    shadow_alpha = icon.getchannel("A")
-    shadow_layer = Image.new("RGBA", (canvas_size, canvas_size), (0, 0, 0, 0))
-    off = (canvas_size - icon_sz) // 2
-    shadow_box = Image.new("RGBA", (icon_sz, icon_sz), (0, 0, 0, 145))
-    shadow_box.putalpha(shadow_alpha.point(lambda p: int(p * 0.55)))
-    shadow_layer.paste(shadow_box, (off, off + int(canvas_size * 0.018)))
-    shadow_layer = shadow_layer.filter(ImageFilter.GaussianBlur(radius=canvas_size * 0.028))
-
-    canvas = Image.alpha_composite(canvas, shadow_layer)
-    canvas.paste(icon, (off, off), icon)
+    off = (canvas_size - target_sz) // 2
+    canvas.paste(emblem_resized, (off, off), emblem_resized)
     return canvas
 
 
-def build_legacy_splash(squircle_1024: Image.Image, width: int, height: int) -> Image.Image:
-    """Build legacy darkroom splash screen matching #10141C obsidian tone."""
-    bg = Image.new("RGBA", (width, height), (16, 20, 28, 255))
-    icon_sz = int(round(min(width, height) * 0.34))
-    icon = squircle_1024.resize((icon_sz, icon_sz), Image.Resampling.LANCZOS)
-    off_x = (width - icon_sz) // 2
-    off_y = (height - icon_sz) // 2
-
-    shadow_layer = Image.new("RGBA", (width, height), (0, 0, 0, 0))
-    shadow_box = Image.new("RGBA", (icon_sz, icon_sz), (0, 0, 0, 160))
-    shadow_box.putalpha(icon.getchannel("A").point(lambda p: int(p * 0.55)))
-    shadow_layer.paste(shadow_box, (off_x, off_y + max(4, icon_sz // 28)))
-    shadow_layer = shadow_layer.filter(ImageFilter.GaussianBlur(radius=max(6, icon_sz // 16)))
-
-    composed = Image.alpha_composite(bg, shadow_layer)
-    composed.paste(icon, (off_x, off_y), icon)
-    return composed.convert("RGB")
+def build_legacy_splash(fg_1536: Image.Image, width: int, height: int) -> Image.Image:
+    """Legacy darkroom splash screen matching #161C26 dark slate."""
+    bg = Image.new("RGBA", (width, height), (22, 28, 38, 255))
+    vis = int(round(fg_1536.width * (72.0 / 108.0)))
+    pad = (fg_1536.width - vis) // 2
+    emblem = fg_1536.crop((pad, pad, pad + vis, pad + vis))
+    sz = int(round(min(width, height) * 0.44))
+    emblem_resized = emblem.resize((sz, sz), Image.Resampling.LANCZOS)
+    off_x = (width - sz) // 2
+    off_y = (height - sz) // 2
+    bg.paste(emblem_resized, (off_x, off_y), emblem_resized)
+    return bg.convert("RGB")
 
 
-def simulate_launcher_mask(adaptive_fg: Image.Image, out_size: int, n: float) -> Image.Image:
-    """Simulate how ColorOS / Android masks the central 72dp of a 108dp adaptive icon."""
-    full_sz = adaptive_fg.width
-    vis_sz = int(round(full_sz * (72.0 / 108.0)))
-    pad = (full_sz - vis_sz) // 2
-    cropped = adaptive_fg.crop((pad, pad, pad + vis_sz, pad + vis_sz)).resize(
-        (out_size, out_size), Image.Resampling.LANCZOS
-    )
-    sdf_px, _ = squircle_sdf(out_size, out_size / 2.0 - 0.5, n=n)
-    alpha = np.clip((0.75 - sdf_px) / 1.5, 0.0, 1.0) * 255.0
-    arr = np.array(cropped, dtype=np.uint8)
-    rgba = np.dstack([arr, alpha.astype(np.uint8)])
-    return Image.fromarray(rgba, mode="RGBA")
+def simulate_coloros_morph(
+    bg_1536: Image.Image,
+    fg_1536: Image.Image,
+    out_w: int,
+    out_h: int,
+    fg_shift_y: int = 0,
+    corner_r_ratio: float = 0.24,
+) -> Image.Image:
+    """
+    Simulate ColorOS 17 open/exit morph frame where:
+    - The visible icon box temporarily stretches vertically (e.g. 72dp x 94dp),
+      uncovering the top/bottom 18dp bleed zones of the 108x108dp icon.
+    - <foreground> slides slightly relative to <background> (parallax rebound).
+    """
+    full = bg_1536.width  # 1536
+    # Map 72dp width -> 1024px of 1536px
+    crop_w = int(round(full * (72.0 / 108.0)))
+    crop_h = min(full, int(round(crop_w * (out_h / float(out_w)))))
+
+    # Composite with parallax shift on foreground
+    composed = bg_1536.convert("RGBA")
+    shifted_fg = Image.new("RGBA", (full, full), (0, 0, 0, 0))
+    shifted_fg.paste(fg_1536, (0, fg_shift_y), fg_1536)
+    composed = Image.alpha_composite(composed, shifted_fg).convert("RGB")
+
+    x0 = (full - crop_w) // 2
+    y0 = (full - crop_h) // 2
+    cropped = composed.crop((x0, y0, x0 + crop_w, y0 + crop_h)).resize((out_w, out_h), Image.Resampling.LANCZOS)
+
+    # Rounded-rect mask matching ColorOS morph container
+    mask = Image.new("L", (out_w, out_h), 0)
+    r = int(round(min(out_w, out_h) * corner_r_ratio))
+    ImageDraw.Draw(mask).rounded_rectangle([0, 0, out_w - 1, out_h - 1], radius=r, fill=255)
+    out = cropped.convert("RGBA")
+    out.putalpha(mask)
+    return out
 
 
 def write_preview_sheet(
-    target_path: Path | None,
-    squircle_1024: Image.Image,
-    adaptive_fg_1536: Image.Image,
-    splash_icon_576: Image.Image,
+    bg_1536: Image.Image,
+    fg_1536: Image.Image,
+    splash_576: Image.Image,
     out_path: Path,
 ) -> None:
-    """Create side-by-side visual QA contact sheet in scratch dir."""
-    W, H = 1600, 960
+    W, H = 1600, 900
     sheet = Image.new("RGB", (W, H), (22, 33, 50))
     draw = ImageDraw.Draw(sheet)
 
-    # 1. Target reference crop (top-left)
-    if target_path and target_path.exists():
-        t_img = Image.open(target_path).convert("RGB")
-        t_crop = t_img.crop((310, 480, 1190, 1360)).resize((340, 340), Image.Resampling.LANCZOS)
-        sheet.paste(t_crop, (40, 60))
-        draw.text((40, 34), "1. Target Reference (Mockup)", fill=(230, 224, 210))
+    # 1. ColorOS Resting Icon (1:1 squircle)
+    rest = simulate_coloros_morph(bg_1536, fg_1536, 300, 300, fg_shift_y=0, corner_r_ratio=0.24)
+    sheet.paste(rest, (50, 60), rest)
+    draw.text((50, 32), "1. ColorOS Resting Icon (1:1)", fill=(235, 228, 215))
 
-    # 2. Our Standalone Squircle Icon (1024 -> 340)
-    sq_340 = squircle_1024.resize((340, 340), Image.Resampling.LANCZOS)
-    sheet.paste(sq_340, (430, 60), sq_340)
-    draw.text((430, 34), "2. Our Squircle Icon (Web / Legacy)", fill=(230, 224, 210))
+    # 2. ColorOS Exit Morph Frame (tall 72x94dp + upward fg spring shift!)
+    morph1 = simulate_coloros_morph(bg_1536, fg_1536, 260, 340, fg_shift_y=-42, corner_r_ratio=0.28)
+    sheet.paste(morph1, (430, 50), morph1)
+    draw.text((430, 22), "2. Exit Morph (Tall 72x94dp + Shift)", fill=(235, 228, 215))
 
-    # 3. ColorOS Default Squircle Simulation (n=4.85) from Adaptive 108dp
-    sim_default = simulate_launcher_mask(adaptive_fg_1536, 340, n=4.85)
-    sheet.paste(sim_default, (820, 60), sim_default)
-    draw.text((820, 34), "3. ColorOS Adaptive Mask (n=4.85)", fill=(230, 224, 210))
+    # 3. ColorOS Open Morph Frame (tall 72x88dp + downward fg shift)
+    morph2 = simulate_coloros_morph(bg_1536, fg_1536, 275, 330, fg_shift_y=36, corner_r_ratio=0.26)
+    sheet.paste(morph2, (770, 55), morph2)
+    draw.text((770, 22), "3. Open Morph (Tall 72x88dp + Shift)", fill=(235, 228, 215))
 
-    # 4. Tighter ColorOS Squircle Simulation (n=4.2) from Adaptive 108dp
-    sim_tight = simulate_launcher_mask(adaptive_fg_1536, 340, n=4.2)
-    sheet.paste(sim_tight, (1210, 60), sim_tight)
-    draw.text((1210, 34), "4. Tighter Squircle Mask (n=4.2)", fill=(230, 224, 210))
+    # 4. Android 12+ Cold Launch Splash Screen
+    sp_bg = Image.new("RGBA", (320, 320), (22, 28, 38, 255))
+    sp_fg = splash_576.resize((320, 320), Image.Resampling.LANCZOS)
+    sp_comp = Image.alpha_composite(sp_bg, sp_fg).convert("RGB")
+    sheet.paste(sp_comp, (1140, 55))
+    draw.text((1140, 22), "4. Android 12+ Cold Launch Splash", fill=(235, 228, 215))
 
-    # Bottom row: Raw 108dp adaptive canvas, Android 12 Splash preview, and small 60dp home screen checks
-    raw_300 = adaptive_fg_1536.resize((300, 300), Image.Resampling.LANCZOS)
-    sheet.paste(raw_300, (60, 480))
-    draw.text((60, 454), "5. Raw 108dp Adaptive Foreground", fill=(230, 224, 210))
+    # Bottom row: Raw <background> 108dp, Raw <foreground> 108dp on checkerboard, Home screen checks
+    bg_300 = bg_1536.resize((300, 300), Image.Resampling.LANCZOS)
+    sheet.paste(bg_300, (50, 470))
+    draw.text((50, 442), "5. Raw <background> (108dp Seamless)", fill=(235, 228, 215))
 
-    # Android 12 Splash screen preview on #10141C
-    splash_bg = Image.new("RGBA", (300, 300), (16, 20, 28, 255))
-    sp_300 = splash_icon_576.resize((300, 300), Image.Resampling.LANCZOS)
-    splash_bg = Image.alpha_composite(splash_bg, sp_300)
-    sheet.paste(splash_bg.convert("RGB"), (430, 480))
-    draw.text((430, 454), "6. Android 12+ Cold Splash", fill=(230, 224, 210))
+    # Checkerboard for transparent <foreground>
+    chk = Image.new("RGB", (300, 300), (42, 46, 54))
+    cdraw = ImageDraw.Draw(chk)
+    for y in range(0, 300, 20):
+        for x in range(0, 300, 20):
+            if ((x // 20) + (y // 20)) % 2 == 0:
+                cdraw.rectangle([x, y, x + 19, y + 19], fill=(58, 63, 74))
+    fg_300 = fg_1536.resize((300, 300), Image.Resampling.LANCZOS)
+    chk_rgba = Image.alpha_composite(chk.convert("RGBA"), fg_300).convert("RGB")
+    sheet.paste(chk_rgba, (430, 470))
+    draw.text((430, 442), "6. Raw <foreground> (108dp Transparent)", fill=(235, 228, 215))
 
-    # Home screen small-size checks (dark / light / colorful wallpaper patches)
+    # Wallpaper checks
     wallpapers = [
-        ("Dark Home", (12, 14, 18), 820),
+        ("Dark Home", (12, 14, 18), 810),
         ("Light Home", (236, 238, 242), 1060),
-        ("Photo Home", (64, 92, 118), 1300),
+        ("Photo Home", (78, 114, 152), 1310),
     ]
     for label, col, x0 in wallpapers:
-        draw.rectangle([x0, 480, x0 + 210, 780], fill=col)
-        draw.text((x0, 454), f"7. {label} (60/48dp)", fill=(230, 224, 210))
-        ic_96 = sim_default.resize((96, 96), Image.Resampling.LANCZOS)
-        ic_64 = sim_default.resize((64, 64), Image.Resampling.LANCZOS)
-        sheet.paste(ic_96, (x0 + 57, 520), ic_96)
-        sheet.paste(ic_64, (x0 + 73, 660), ic_64)
+        draw.rectangle([x0, 470, x0 + 215, 770], fill=col)
+        draw.text((x0, 442), f"7. {label}", fill=(235, 228, 215))
+        ic_96 = rest.resize((96, 96), Image.Resampling.LANCZOS)
+        ic_64 = rest.resize((64, 64), Image.Resampling.LANCZOS)
+        sheet.paste(ic_96, (x0 + 60, 515), ic_96)
+        sheet.paste(ic_64, (x0 + 76, 650), ic_64)
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
     sheet.save(out_path, format="PNG")
@@ -345,12 +375,11 @@ def write_preview_sheet(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Render Lumina Folio icons from master artwork.")
+    parser = argparse.ArgumentParser(description="Render morph-safe two-layer icons from master artwork.")
     parser.add_argument("--master", type=Path, default=Path("assets/icon-master.jpeg"))
     parser.add_argument("--res-root", type=Path, default=Path("android/app/src/main/res"))
     parser.add_argument("--public-dir", type=Path, default=Path("public"))
     parser.add_argument("--preview-out", type=Path, default=None)
-    parser.add_argument("--target-ref", type=Path, default=None)
     parser.add_argument("--preview-only", action="store_true")
     args = parser.parse_args()
 
@@ -358,20 +387,20 @@ def main() -> None:
         raise FileNotFoundError(f"Master icon not found: {args.master}")
 
     master = Image.open(args.master).convert("RGB")
-    squircle_1024 = build_squircle_icon(master, size=1024)
-    round_512 = build_round_icon(master, size=512)
-    adaptive_fg_1536 = build_adaptive_foreground(master, full_size=1536)
-    splash_icon_576 = build_splash_icon(squircle_1024, canvas_size=576)
+    bg_1536, fg_1536, _ = build_adaptive_layers(master, full_size=1536)
+    legacy_sq = build_legacy_squircle(master, size=512)
+    legacy_rd = build_legacy_round(master, size=512)
+    splash_576 = build_splash_logo(fg_1536, canvas_size=576)
 
     if args.preview_out is not None:
-        write_preview_sheet(args.target_ref, squircle_1024, adaptive_fg_1536, splash_icon_576, args.preview_out)
+        write_preview_sheet(bg_1536, fg_1536, splash_576, args.preview_out)
 
     if args.preview_only:
         return
 
     res_root = args.res_root
 
-    # 1. Android Adaptive Icon foreground (108dp across densities) + legacy launcher icons (48dp across densities)
+    # 1. Android Adaptive Icon two-layer mipmaps (108dp) + legacy launcher icons (48dp)
     densities = [
         ("mipmap-mdpi", 48, 108),
         ("mipmap-hdpi", 72, 162),
@@ -382,16 +411,19 @@ def main() -> None:
     for folder, legacy_px, adaptive_px in densities:
         d = res_root / folder
         d.mkdir(parents=True, exist_ok=True)
-        squircle_1024.resize((legacy_px, legacy_px), Image.Resampling.LANCZOS).save(d / "ic_launcher.png", optimize=True)
-        round_512.resize((legacy_px, legacy_px), Image.Resampling.LANCZOS).save(d / "ic_launcher_round.png", optimize=True)
-        adaptive_fg_1536.resize((adaptive_px, adaptive_px), Image.Resampling.LANCZOS).save(
+        legacy_sq.resize((legacy_px, legacy_px), Image.Resampling.LANCZOS).save(d / "ic_launcher.png", optimize=True)
+        legacy_rd.resize((legacy_px, legacy_px), Image.Resampling.LANCZOS).save(d / "ic_launcher_round.png", optimize=True)
+        bg_1536.resize((adaptive_px, adaptive_px), Image.Resampling.LANCZOS).save(
+            d / "ic_launcher_background.png", optimize=True
+        )
+        fg_1536.resize((adaptive_px, adaptive_px), Image.Resampling.LANCZOS).save(
             d / "ic_launcher_foreground.png", optimize=True
         )
 
-    # 2. Android 12+ Cold Launch Splash Screen icon (drawable-xxxhdpi / nodpi)
+    # 2. Android 12+ Cold Launch Splash Screen emblem
     splash_icon_dir = res_root / "drawable-nodpi"
     splash_icon_dir.mkdir(parents=True, exist_ok=True)
-    splash_icon_576.save(splash_icon_dir / "ic_splash_logo.png", optimize=True)
+    splash_576.save(splash_icon_dir / "ic_splash_logo.png", optimize=True)
 
     # 3. Legacy drawable*/splash.png replacements
     splash_sizes = {
@@ -412,13 +444,13 @@ def main() -> None:
             w, h = splash_sizes[entry]
             sp_path = res_root / entry / "splash.png"
             if sp_path.exists():
-                build_legacy_splash(squircle_1024, w, h).save(sp_path, optimize=True)
+                build_legacy_splash(fg_1536, w, h).save(sp_path, optimize=True)
 
-    # 4. Web / PWA favicon & icon
+    # 4. Web / PWA favicon
     args.public_dir.mkdir(parents=True, exist_ok=True)
-    squircle_1024.resize((512, 512), Image.Resampling.LANCZOS).save(args.public_dir / "app-icon.png", optimize=True)
+    legacy_sq.save(args.public_dir / "app-icon.png", optimize=True)
 
-    print("Successfully rendered all Android Adaptive, Legacy, Splash, and Web icons from master artwork.")
+    print("Successfully rendered true two-layer morph-safe Android & Web icons.")
 
 
 if __name__ == "__main__":
