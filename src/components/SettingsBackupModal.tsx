@@ -10,7 +10,7 @@ import {
   Vibrate,
 } from 'lucide-react';
 import { m } from 'motion/react';
-import { useEffect, useState } from 'react';
+import { memo, useEffect, useState } from 'react';
 import { triggerLightHaptic } from '../media/haptics';
 import { SPRING_COLLAPSE } from '../motion/spring';
 import { luminaMediaBridge, type LuminaPermissionsStatus } from '../native/lumina-media';
@@ -21,6 +21,8 @@ import { RollingNumber, RollingNumberGroup } from './RollingNumber';
 
 interface SettingsBackupModalProps {
   open?: boolean;
+  /** Whether this keep-alive tab is currently the active foreground page (controls back-gesture & permission refresh). */
+  active?: boolean;
   snapshot: LibrarySnapshot;
   storageStats: LibraryStorageStats;
   currentVersion?: string;
@@ -38,8 +40,9 @@ function formatMb(bytes: number): string {
   return mb.toFixed(2);
 }
 
-export function SettingsPageView({
+export const SettingsPageView = memo(function SettingsPageView({
   open = true,
+  active,
   snapshot,
   storageStats,
   currentVersion = '2.1.2',
@@ -50,6 +53,7 @@ export function SettingsPageView({
   onSwitchTheme,
   onNotify,
 }: SettingsBackupModalProps) {
+  const isActive = active ?? open;
   const s = snapshot.settings;
   const [title, setTitle] = useState(s.galleryTitle);
   const [subtitle, setSubtitle] = useState(s.gallerySubtitle);
@@ -63,7 +67,7 @@ export function SettingsPageView({
   });
 
   // Back gesture from the top-level Settings page returns to the Gallery tab cleanly.
-  useBackHandler(open, onClose);
+  useBackHandler(isActive, onClose);
 
   const refreshPerms = async () => {
     const status = await luminaMediaBridge.getPermissionsStatus();
@@ -71,14 +75,14 @@ export function SettingsPageView({
   };
 
   useEffect(() => {
-    if (open) {
+    if (isActive) {
       setTitle(s.galleryTitle);
       setSubtitle(s.gallerySubtitle);
       setAuthor(s.photographerName);
       setIdentityOpen(false);
       void refreshPerms();
     }
-  }, [open, s.galleryTitle, s.gallerySubtitle, s.photographerName]);
+  }, [isActive, s.galleryTitle, s.gallerySubtitle, s.photographerName]);
 
   if (!open) return null;
 
@@ -116,7 +120,7 @@ export function SettingsPageView({
   const permOk = perms.photos === 'all' && perms.camera;
 
   return (
-    <section className="settings-page-shell anim-reveal" aria-label="设置页面">
+    <section className="settings-page-shell" aria-label="设置页面">
       <div className="spectrum-head">
         <div className="row-between">
           <div className="row" style={{ gap: 7 }}>
@@ -393,7 +397,7 @@ export function SettingsPageView({
       </div>
     </section>
   );
-}
+});
 
 /** Backward-compatible export alias for tests and existing imports. */
 export const SettingsBackupModal = SettingsPageView;

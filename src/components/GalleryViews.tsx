@@ -163,7 +163,7 @@ export const GalleryViews = memo(function GalleryViews({
                   }}
                 >
                   {coverUrl ? (
-                    <img src={coverUrl} alt={alb.name} loading="lazy" draggable={false} />
+                    <img src={coverUrl} alt={alb.name} loading="lazy" decoding="async" draggable={false} />
                   ) : (
                     <div
                       style={{

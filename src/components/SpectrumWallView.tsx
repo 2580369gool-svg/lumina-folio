@@ -21,6 +21,7 @@ interface SpectrumWallViewProps {
   selectedFamily: ColorFamily;
   onSelectFamily: (family: ColorFamily) => void;
   onSelectPhoto: (photo: PhotoItem, originRect?: HeroOriginRect) => void;
+  active?: boolean;
   onBack?: () => void;
 }
 
@@ -38,9 +39,10 @@ export const SpectrumWallView = memo(function SpectrumWallView({
   selectedFamily,
   onSelectFamily,
   onSelectPhoto,
+  active = true,
   onBack,
 }: SpectrumWallViewProps) {
-  useBackHandler(Boolean(onBack), () => onBack?.());
+  useBackHandler(Boolean(active && onBack), () => onBack?.());
   const familyCounts = useMemo(() => {
     const counts: Record<ColorFamily, number> = {
       all: photos.length,

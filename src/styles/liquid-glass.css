@@ -217,11 +217,12 @@ select {
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
   opacity: 1;
-  transition: opacity 0.28s ease;
+  visibility: visible;
 }
 .edge-blur-top.is-hidden,
 .edge-blur-bottom.is-hidden {
   opacity: 0;
+  visibility: hidden;
 }
 .edge-blur-top {
   top: 0;

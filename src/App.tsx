@@ -12,6 +12,7 @@ import { ImportRitualOverlay } from './components/ImportRitualOverlay';
 import { ImportActionSheet, PermissionGuideModal } from './components/PermissionGuideModal';
 import { SettingsPageView } from './components/SettingsBackupModal';
 import { SpectrumWallView } from './components/SpectrumWallView';
+import { TabPageTransition, type MainTabPage } from './components/TabPageTransition';
 import { ViewfinderStudioModal } from './components/ViewfinderStudioModal';
 import type { buildPreviewAndPalette } from './media/exif-palette';
 import {
@@ -110,7 +111,7 @@ export function App({ fsOverride, previewOverride }: AppProps) {
             setUpdateModalOpen(true);
           }
         });
-      }, 1200);
+      }, 2500);
     });
     return () => {
       cancelled = true;
@@ -186,7 +187,11 @@ export function App({ fsOverride, previewOverride }: AppProps) {
     if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
       window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
     }
-  }, [activeTab, spectrumOpen, settingsOpen]);
+  }, [activeTab]);
+
+  useEffect(() => {
+    setChromeHidden(false);
+  }, [spectrumOpen, settingsOpen]);
 
   useEffect(() => {
     if (!store.filter.albumId || activeTab !== 'gallery') {
@@ -209,24 +214,32 @@ export function App({ fsOverride, previewOverride }: AppProps) {
     );
   };
 
-  // Background non-blocking incremental 5-color palette extraction from small thumbnails only
+  // Background non-blocking incremental 5-color palette extraction from small thumbnails only.
+  // Delayed after cold start and paused while full-screen viewer is active so first-tap hero FLIP stays 120Hz.
   const palettesRef = useRef(palettes);
   palettesRef.current = palettes;
   useEffect(() => {
-    if (!store.ready || store.snapshot.photos.length === 0) return;
-    return schedulePaletteExtractionBatch(
-      store.snapshot.photos,
-      store.thumbUrls,
-      palettesRef.current,
-      (updates) => {
-        setPalettes((prev) => {
-          const merged = { ...prev, ...updates };
-          savePaletteCache(merged);
-          return merged;
-        });
-      }
-    );
-  }, [store.ready, store.snapshot.photos, store.thumbUrls]);
+    if (!store.ready || store.snapshot.photos.length === 0 || viewerPhotoId) return;
+    let cancelBatch: (() => void) | null = null;
+    const delayTimer = setTimeout(() => {
+      cancelBatch = schedulePaletteExtractionBatch(
+        store.snapshot.photos,
+        store.thumbUrls,
+        palettesRef.current,
+        (updates) => {
+          setPalettes((prev) => {
+            const merged = { ...prev, ...updates };
+            savePaletteCache(merged);
+            return merged;
+          });
+        }
+      );
+    }, 1500);
+    return () => {
+      clearTimeout(delayTimer);
+      cancelBatch?.();
+    };
+  }, [store.ready, store.snapshot.photos, store.thumbUrls, viewerPhotoId]);
 
   const showNotice = (msg: string) => {
     setToastMsg(msg);
@@ -467,12 +480,16 @@ export function App({ fsOverride, previewOverride }: AppProps) {
   }, [effectiveTheme]);
 
   const handleDockGoGallery = useCallback(() => {
+    const alreadyOnGallery = !spectrumOpen && !settingsOpen && !viewfinderOpen;
     setSpectrumOpen(false);
     setActiveTab('gallery');
     setViewfinderOpen(false);
     setSettingsOpen(false);
     setChromeHidden(false);
-  }, []);
+    if (alreadyOnGallery && typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
+      window.scrollTo({ top: 0, left: 0, behavior: 'smooth' });
+    }
+  }, [spectrumOpen, settingsOpen, viewfinderOpen]);
 
   const handleDockOpenViewfinder = useCallback(() => {
     setViewfinderPhotoId(visiblePhotosRef.current[0]?.id ?? store.snapshot.photos[0]?.id ?? null);
@@ -525,6 +542,15 @@ export function App({ fsOverride, previewOverride }: AppProps) {
     () => (viewerPhotoId ? store.visiblePhotos.findIndex((p) => p.id === viewerPhotoId) : -1),
     [viewerPhotoId, store.visiblePhotos]
   );
+
+  const activeMainPage: MainTabPage = settingsOpen
+    ? 'settings'
+    : spectrumOpen
+      ? 'spectrum'
+      : 'gallery';
+
+  const handleCloseSpectrum = useCallback(() => setSpectrumOpen(false), []);
+  const handleCloseSettings = useCallback(() => setSettingsOpen(false), []);
 
   return (
     <LuminaMotionRoot>
@@ -588,78 +614,87 @@ export function App({ fsOverride, previewOverride }: AppProps) {
       )}
 
       <main className="app-shell">
-        {!spectrumOpen && !settingsOpen && (
-          <GalleryHeader
-            settings={store.snapshot.settings}
-            effectiveTheme={effectiveTheme}
-            chromeHidden={chromeHidden}
-            photoCount={store.snapshot.photos.length}
-            activeTab={activeTab}
-            onTabChange={setActiveTab}
-            viewMode={store.viewMode}
-            onViewModeChange={store.setViewMode}
-            filter={store.filter}
-            onFilterChange={store.setFilter}
-            facets={store.facets}
-            albums={store.snapshot.albums}
-            curatingAlbum={curatingAlbum}
-            canCurateAlbum={Boolean(store.filter.albumId && store.visiblePhotos.length > 1)}
-            onToggleCurateAlbum={handleToggleCurateAlbum}
-            onStartSlideshow={handleStartSlideshow}
-            onOpenAlbumManager={handleOpenAlbumManager}
-            onToggleTheme={handleToggleThemeQuick}
-          />
-        )}
+        <TabPageTransition
+          activePage={activeMainPage}
+          renderGallery={() => (
+            <>
+              <GalleryHeader
+                settings={store.snapshot.settings}
+                effectiveTheme={effectiveTheme}
+                chromeHidden={chromeHidden}
+                photoCount={store.snapshot.photos.length}
+                activeTab={activeTab}
+                onTabChange={setActiveTab}
+                viewMode={store.viewMode}
+                onViewModeChange={store.setViewMode}
+                filter={store.filter}
+                onFilterChange={store.setFilter}
+                facets={store.facets}
+                albums={store.snapshot.albums}
+                curatingAlbum={curatingAlbum}
+                canCurateAlbum={Boolean(store.filter.albumId && store.visiblePhotos.length > 1)}
+                onToggleCurateAlbum={handleToggleCurateAlbum}
+                onStartSlideshow={handleStartSlideshow}
+                onOpenAlbumManager={handleOpenAlbumManager}
+                onToggleTheme={handleToggleThemeQuick}
+              />
 
-        {store.ready && spectrumOpen && !settingsOpen && (
-          <SpectrumWallView
-            photos={store.snapshot.photos}
-            thumbUrls={store.thumbUrls}
-            palettes={palettes}
-            selectedFamily={spectrumFamily}
-            onSelectFamily={setSpectrumFamily}
-            onSelectPhoto={openPhotoInViewer}
-            onBack={() => setSpectrumOpen(false)}
-          />
-        )}
-
-        {store.ready && settingsOpen && (
-          <SettingsPageView
-            open={settingsOpen}
-            snapshot={store.snapshot}
-            storageStats={store.storageStats}
-            currentVersion={appVersion}
-            checkingUpdate={checkingUpdate}
-            onCheckUpdate={() => void handleManualCheckUpdate()}
-            onClose={() => setSettingsOpen(false)}
-            onUpdateSettings={store.updateSettings}
-            onSwitchTheme={handleSwitchTheme}
-            onNotify={showNotice}
-          />
-        )}
-
-        {store.ready && !spectrumOpen && !settingsOpen && (
-          <GalleryViews
-            activeTab={activeTab}
-            allPhotosCount={store.snapshot.photos.length}
-            hasSamples={hasSamples}
-            photos={store.visiblePhotos}
-            albums={store.snapshot.albums}
-            allPhotos={store.snapshot.photos}
-            thumbUrls={store.thumbUrls}
-            viewMode={store.viewMode}
-            onSelectPhoto={openPhotoInViewer}
-            onTriggerImport={handleGalleryTriggerImport}
-            onTriggerCamera={handleGalleryTriggerCamera}
-            onLoadSamples={handleGalleryLoadSamples}
-            onClearSamples={handleGalleryClearSamples}
-            onSelectAlbum={handleGallerySelectAlbum}
-            onOpenAlbumManager={handleOpenAlbumManager}
-            curatingAlbumName={activeCuratingAlbum?.name ?? null}
-            onReorderCuratedPhotos={handleReorderCuratedPhotos}
-            onExitCurate={handleExitCurate}
-          />
-        )}
+              {store.ready && (
+                <GalleryViews
+                  activeTab={activeTab}
+                  allPhotosCount={store.snapshot.photos.length}
+                  hasSamples={hasSamples}
+                  photos={store.visiblePhotos}
+                  albums={store.snapshot.albums}
+                  allPhotos={store.snapshot.photos}
+                  thumbUrls={store.thumbUrls}
+                  viewMode={store.viewMode}
+                  onSelectPhoto={openPhotoInViewer}
+                  onTriggerImport={handleGalleryTriggerImport}
+                  onTriggerCamera={handleGalleryTriggerCamera}
+                  onLoadSamples={handleGalleryLoadSamples}
+                  onClearSamples={handleGalleryClearSamples}
+                  onSelectAlbum={handleGallerySelectAlbum}
+                  onOpenAlbumManager={handleOpenAlbumManager}
+                  curatingAlbumName={activeCuratingAlbum?.name ?? null}
+                  onReorderCuratedPhotos={handleReorderCuratedPhotos}
+                  onExitCurate={handleExitCurate}
+                />
+              )}
+            </>
+          )}
+          renderSpectrum={() =>
+            store.ready ? (
+              <SpectrumWallView
+                photos={store.snapshot.photos}
+                thumbUrls={store.thumbUrls}
+                palettes={palettes}
+                selectedFamily={spectrumFamily}
+                onSelectFamily={setSpectrumFamily}
+                onSelectPhoto={openPhotoInViewer}
+                active={activeMainPage === 'spectrum'}
+                onBack={handleCloseSpectrum}
+              />
+            ) : null
+          }
+          renderSettings={() =>
+            store.ready ? (
+              <SettingsPageView
+                open={true}
+                active={activeMainPage === 'settings'}
+                snapshot={store.snapshot}
+                storageStats={store.storageStats}
+                currentVersion={appVersion}
+                checkingUpdate={checkingUpdate}
+                onCheckUpdate={() => void handleManualCheckUpdate()}
+                onClose={handleCloseSettings}
+                onUpdateSettings={store.updateSettings}
+                onSwitchTheme={handleSwitchTheme}
+                onNotify={showNotice}
+              />
+            ) : null
+          }
+        />
       </main>
 
       <FloatingDock

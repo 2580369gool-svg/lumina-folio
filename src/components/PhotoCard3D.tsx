@@ -1,5 +1,5 @@
 import { Edit3, Palette } from 'lucide-react';
-import { useEffect, useRef, type RefObject } from 'react';
+import { memo, useEffect, useRef, type RefObject } from 'react';
 import {
   buildFallbackPaletteEntry,
   type ColorFamily,
@@ -26,6 +26,8 @@ interface PhotoCard3DProps {
   paletteEntry?: PhotoPaletteEntry;
   onCopyColorHex?: (hex: string) => void;
   onExploreSimilarColor?: (family: ColorFamily) => void;
+  /** Skip mounting the 3D backside DOM during the initial 300ms hero FLIP flight to avoid cold-open frame drops. */
+  deferBackFace?: boolean;
 }
 
 const FONT_CLASS_MAP: Record<BackFontFamily, string> = {
@@ -48,7 +50,7 @@ function formatCaptureDate(ts?: number): string {
   return `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`;
 }
 
-export function PhotoCard3D({
+export const PhotoCard3D = memo(function PhotoCard3D({
   photo,
   displayUrl,
   rotationY,
@@ -66,6 +68,7 @@ export function PhotoCard3D({
   paletteEntry,
   onCopyColorHex,
   onExploreSimilarColor,
+  deferBackFace = false,
 }: PhotoCard3DProps) {
   const framingPad =
     photo.framingMode === 'museum'
@@ -157,6 +160,7 @@ export function PhotoCard3D({
                   <img
                     src={displayUrl}
                     alt={cleanTitle || photo.collectionNumber}
+                    decoding="async"
                     draggable={false}
                     style={{
                       width: '100%',
@@ -228,6 +232,7 @@ export function PhotoCard3D({
         </div>
 
         {/* ==================== BACK 3D PLANE (rotateY(180deg) translateZ(1px), FULL-SURFACE DRAGGABLE) ==================== */}
+        {!deferBackFace && (
         <div className="slab-plane-back" style={{ touchAction: 'none' }}>
           <div
             className="back-paper"
@@ -344,7 +349,8 @@ export function PhotoCard3D({
             </div>
           </div>
         </div>
+        )}
       </div>
     </div>
   );
-}
+});

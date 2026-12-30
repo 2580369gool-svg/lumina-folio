@@ -36,6 +36,12 @@
 
 ## 变更日志（按日期倒序）
 
+### 2026-12-30（`v2.1.2` 持续迭代：首图点击 120Hz 零掉帧、底栏保活交叉叠化切页与全局流畅度升级）
+- **修复展厅冷启动点击首张照片明显掉帧 + 复刻录屏丝滑底栏切页过渡**（版本号暂维持 `v2.1.2` / `versionCode 11` 待真机验收后决定）
+  - **首图展开掉帧根治**：移除 `ImmersiveViewer` FLIP 展开/关闭期间的非合成属性 `border-radius` 逐帧软件重绘，改为纯 GPU `transform`/`opacity`（动画期按需挂载 `will-change` 结束后释放）；将顶底毛玻璃栏浮现延后至 FLIP 尾段（`210ms`）消除中段重渲染抢帧；展开 300ms 期间 `PhotoCard3D` 延迟挂载 3D 背面整套 DOM 并补齐 `decoding="async"` 与 `React.memo`；`App.tsx` 后台 48×48 提色批次延迟 `1.5s` 启动且看图期间自动暂停；`edge-blur-top/bottom` 改为瞬隐避免双层毛玻璃淡出重算。
+  - **底栏三页保活交叉叠化切换**：新增 `src/components/TabPageTransition.tsx`，对「展厅」「光影色谱」「设置」三页实行 Keep-Alive 保活（展厅 150+ 照片永不卸载、独立记忆滚动位置、重复点击展厅平滑回顶），切换时离场页冻结原滚动偏移做 180ms 纯 GPU 淡出微缩、进场页同步做 230ms 交叉淡入舒展，落地后清空 `transform` 保住吸顶顶栏与拖拽坐标。
+  - **涉及文件**：`src/components/TabPageTransition.tsx`、`src/components/ImmersiveViewer.tsx`、`src/components/PhotoCard3D.tsx`、`src/components/SettingsBackupModal.tsx`、`src/components/SpectrumWallView.tsx`、`src/components/GalleryViews.tsx`、`src/App.tsx`、`src/styles/components.css`、`src/styles/liquid-glass.css`。
+
 ### 2026-12-30（`v2.1.2` 持续迭代：全屏设置页、取景印相保存对勾回弹与 dnd-kit 策展拖拽排序）
 - **三大体验升级（版本号仍暂维持 `v2.1.2` / `versionCode 11` 待全量完成后统一升级）**
   - **设置页全屏化**：移除 `SettingsBackupModal` 的 `SpringModal` 遮罩与滚动锁，重构为与「展厅」「光影色谱」同级的全屏页面 `SettingsPageView`（保留 `SettingsBackupModal` 导出别名兼容），`FloatingDock` 底部常驻切换，支持返回键回展厅。

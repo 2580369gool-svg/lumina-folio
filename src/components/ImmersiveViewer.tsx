@@ -259,27 +259,19 @@ export function ImmersiveViewer({
         if (aspectMismatch) {
           // Cropped tile (e.g. 3:4 Spectrum Wall / 1:1 Contact Sheet): uniform scale + soft fade prevents distortion
           const uScale = Math.min(sx, sy);
+          heroWrapRef.current.style.willChange = 'transform, opacity';
           heroWrapRef.current.style.transition =
             'transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease';
           heroWrapRef.current.style.transform = `translate3d(${dx}px, ${dy}px, 0) scale(${uScale})`;
           heroWrapRef.current.style.opacity = '0';
           closeHeroTimerRef.current = setTimeout(() => onClose(), 245);
         } else {
-          // Same-aspect card (Gallery Masonry): exact shared-element glide with inverse corner-radius compensation
-          const frameEl = slabRef.current?.querySelector('.frame-borderless') as HTMLElement | null;
-          if (frameEl) {
-            const rx = Number((14 / sx).toFixed(2));
-            const ry = Number((14 / sy).toFixed(2));
-            frameEl.style.transition = 'none';
-            frameEl.style.borderRadius = '14px';
-            void frameEl.getBoundingClientRect();
-            frameEl.style.transition = 'border-radius 0.26s cubic-bezier(0.22, 1, 0.36, 1)';
-            frameEl.style.borderRadius = `${rx}px / ${ry}px`;
-          }
-          heroWrapRef.current.style.transition = 'transform 0.26s cubic-bezier(0.22, 1, 0.36, 1)';
+          // Pure GPU compositor glide (no non-composited border-radius animation)
+          heroWrapRef.current.style.willChange = 'transform';
+          heroWrapRef.current.style.transition = 'transform 0.25s cubic-bezier(0.22, 1, 0.36, 1)';
           heroWrapRef.current.style.transform = `translate3d(${dx}px, ${dy}px, 0) scale(${sx}, ${sy})`;
           heroWrapRef.current.style.opacity = '1';
-          closeHeroTimerRef.current = setTimeout(() => onClose(), 265);
+          closeHeroTimerRef.current = setTimeout(() => onClose(), 255);
         }
       } else {
         heroWrapRef.current.style.transition = 'transform 0.2s ease, opacity 0.2s ease';
@@ -359,23 +351,17 @@ export function ImmersiveViewer({
     const sx = Math.max(0.15, originRect.width / Math.max(1, targetBox.width));
     const sy = Math.max(0.15, originRect.height / Math.max(1, targetBox.height));
     const aspectMismatch = Math.abs(sx - sy) / Math.max(sx, sy) > 0.08;
-    const frameEl = slabRef.current?.querySelector('.frame-borderless') as HTMLElement | null;
 
+    wrap.style.willChange = aspectMismatch ? 'transform, opacity' : 'transform';
     wrap.style.transition = 'none';
     wrap.style.transformOrigin = 'center center';
     if (aspectMismatch) {
       const uScale = Math.min(sx, sy);
       wrap.style.transform = `translate3d(${dx}px, ${dy}px, 0) scale(${uScale})`;
-      wrap.style.opacity = '0.25';
+      wrap.style.opacity = '0.28';
     } else {
       wrap.style.transform = `translate3d(${dx}px, ${dy}px, 0) scale(${sx}, ${sy})`;
       wrap.style.opacity = '1';
-      if (frameEl) {
-        const rx = Number((14 / sx).toFixed(2));
-        const ry = Number((14 / sy).toFixed(2));
-        frameEl.style.transition = 'none';
-        frameEl.style.borderRadius = `${rx}px / ${ry}px`;
-      }
     }
     void wrap.getBoundingClientRect();
 
@@ -383,28 +369,22 @@ export function ImmersiveViewer({
       setBackdropVisible(true);
       if (heroWrapRef.current) {
         heroWrapRef.current.style.transition = aspectMismatch
-          ? 'transform 0.32s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.24s ease'
-          : 'transform 0.34s cubic-bezier(0.22, 1, 0.36, 1)';
+          ? 'transform 0.3s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease'
+          : 'transform 0.3s cubic-bezier(0.22, 1, 0.36, 1)';
         heroWrapRef.current.style.transform = 'translate3d(0, 0, 0) scale(1, 1)';
         heroWrapRef.current.style.opacity = '1';
       }
-      if (!aspectMismatch && frameEl) {
-        frameEl.style.transition = 'border-radius 0.34s cubic-bezier(0.22, 1, 0.36, 1)';
-        frameEl.style.borderRadius = '14px';
-      }
-      chromeRevealTimerRef.current = setTimeout(() => setChromeOpenReady(true), 100);
+      // Reveal blurred top/bottom chrome near the tail of the FLIP flight so mid-flight frames stay 120Hz
+      chromeRevealTimerRef.current = setTimeout(() => setChromeOpenReady(true), 210);
       openHeroTimerRef.current = setTimeout(() => {
         if (heroWrapRef.current) {
           heroWrapRef.current.style.transition = '';
           heroWrapRef.current.style.transform = '';
           heroWrapRef.current.style.opacity = '';
-        }
-        if (frameEl) {
-          frameEl.style.transition = '';
-          frameEl.style.borderRadius = '';
+          heroWrapRef.current.style.willChange = '';
         }
         setHeroPhase('idle');
-      }, 350);
+      }, 310);
     });
     return () => cancelAnimationFrame(rafId);
   }, [originRect, stageBox.w, stageBox.h]);
@@ -1044,6 +1024,7 @@ export function ImmersiveViewer({
               maxHeightPx={cardMaxH}
               slabRef={slabRef}
               glareRef={glareRef}
+              deferBackFace={heroPhase === 'opening'}
               liveVideoUrl={liveVideoUrl}
               playingLive={playingLive}
               liveMuted={liveMuted}
