@@ -12,7 +12,9 @@ import {
 import {
   computeCoverCropRect,
   computePosterLayout,
+  DEFAULT_POSTER_STATE,
   PAPER_COLOR_PRESETS,
+  renderViewfinderPoster,
 } from '../src/media/viewfinder-poster';
 import { getScrollLockCount, resetScrollLockForTests } from '../src/state/scroll-lock';
 import type { PhotoItem } from '../src/types/library';
@@ -229,5 +231,64 @@ describe('Viewfinder Poster Studio (取景印相)', () => {
 
     fireEvent.click(screen.getByText('取景印相'));
     expect(onOpenInViewfinder).toHaveBeenCalledWith(photo);
+  });
+
+  it('paints camera ambient/floor shadows strictly BEFORE LCD screen photo so preview LCD never darkens', () => {
+    const events: string[] = [];
+    const fakeGrad = { addColorStop: vi.fn() };
+    const fakeCtx = {
+      imageSmoothingEnabled: true,
+      imageSmoothingQuality: 'medium',
+      fillStyle: '',
+      shadowColor: '',
+      shadowBlur: 0,
+      shadowOffsetX: 0,
+      shadowOffsetY: 0,
+      save: vi.fn(),
+      restore: vi.fn(),
+      beginPath: vi.fn(),
+      closePath: vi.fn(),
+      rect: vi.fn(),
+      clip: vi.fn(),
+      moveTo: vi.fn(),
+      lineTo: vi.fn(),
+      quadraticCurveTo: vi.fn(),
+      translate: vi.fn(),
+      scale: vi.fn(),
+      rotate: vi.fn(),
+      arc: vi.fn(() => events.push('shadow-arc')),
+      fill: vi.fn(() => events.push('shadow-fill')),
+      fillRect: vi.fn(),
+      createRadialGradient: vi.fn(() => fakeGrad),
+      createLinearGradient: vi.fn(() => fakeGrad),
+      drawImage: vi.fn((img: unknown) => {
+        if (img === fakeDevice) events.push('draw-device');
+        else if (img === fakePhoto) events.push('draw-photo');
+      }),
+    };
+    const fakeCanvas = {
+      width: 0,
+      height: 0,
+      getContext: vi.fn(() => fakeCtx),
+    } as unknown as HTMLCanvasElement;
+    const fakePhoto = { naturalWidth: 4000, naturalHeight: 3000 } as HTMLImageElement;
+    const fakeDevice = { naturalWidth: 1200, naturalHeight: 895 } as HTMLImageElement;
+
+    renderViewfinderPoster({
+      canvas: fakeCanvas,
+      canvasW: 600,
+      photoImg: fakePhoto,
+      deviceImg: fakeDevice,
+      device: CAMERA_DEVICES[0],
+      state: { ...DEFAULT_POSTER_STATE, backgroundMode: 'solid' },
+      highQuality: false,
+    });
+
+    const lastShadowIdx = events.lastIndexOf('shadow-fill');
+    const lcdPhotoIdx = events.lastIndexOf('draw-photo');
+    const deviceIdx = events.indexOf('draw-device');
+    expect(lastShadowIdx).toBeGreaterThan(-1);
+    expect(lcdPhotoIdx).toBeGreaterThan(lastShadowIdx);
+    expect(deviceIdx).toBeGreaterThan(lcdPhotoIdx);
   });
 });

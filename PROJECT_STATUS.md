@@ -1,7 +1,7 @@
 # 流光影集 (Lumina Folio) 当前状态看板
 
-- **当前版本**：`v2.2.0`（`versionCode 12`）｜**仓库地址**：https://github.com/2580369gool-svg/lumina-folio （公开仓库，推送 `main` 自动签名打包）
-- **测试校验**：Vitest `21` 文件 / `79` 项测试通过，`npm run build` & `node scripts/generate-icons.mjs` & `npx cap sync android` 零报错
+- **当前版本**：`v2.2.1`（`versionCode 13`）｜**仓库地址**：https://github.com/2580369gool-svg/lumina-folio （公开仓库，推送 `main` 自动签名打包）
+- **测试校验**：Vitest `21` 文件 / `80` 项测试通过，`npm run build` & `node scripts/generate-icons.mjs` & `npx cap sync android` 零报错
 - **更新日期**：2026-12-30
 
 ---
@@ -16,7 +16,7 @@
   - **双存储馆藏与零 Base64 直出**：新入馆与相机直拍走轻量 `uri_ref` 引用模式（仅存缩略图 + 系统 `content://` URI，支持原图缺失降级重关联与单张私密锁存）；全相册选图器采用原生 4 线程磁盘缓存缩略图 + 300 条/批触底静默分页 + 点击预览大图。
   - **沉浸式查看与 3D 把玩**：单轨零跳动 GPU FLIP 进出（统一 14px 圆角）、1:1 左右切图、3D 正反面把玩与手记排版、实况长按播放（已屏蔽 WebView 默认视频控件，实况/声音按键内嵌底部参数卡）、EXIF 精简卡片（焦段/光圈/快门/ISO）与详情抽屉。
   - **光影色谱（v2.0.2 单主色模式）**：48×48 离屏 Canvas 后台分批提色（`requestIdleCallback` + `localStorage` 缓存），单主色连续彩虹墙，切页/切色系自动置顶。
-  - **暗房放映厅 & 取景印相**：4 种居中自适应放映转场（切后台自动暂停）；「取景印相」支持 6 台透明 WebP 机背模板、EXIF 自动匹配与随机切换、4 层 Canvas 2D 实时合成（96×96 离屏柔焦 / 6 艺术纸色 + 照片 5 主色 / 同步裁切机背屏 / 透明机身前景）、缩略图 120Hz 预览与原图按需流式导出至系统相册 `Pictures/LuminaFolio`（导出成功时按钮丝滑切换翠绿对勾弹簧回弹 + 轻震动反馈）。
+  - **暗房放映厅 & 取景印相**：4 种居中自适应放映转场（切后台自动暂停）；「取景印相」支持 6 台透明 WebP 机背模板、EXIF 自动匹配与随机切换、横图上下 / 竖图左右（顺时针 +90° 竖握）自动构图、4 层 Canvas 2D 实时合成（相机投影严格置于 LCD 底层，预览与导出亮度 100% 一致）、拖拽/捏合零 React 重渲染 120Hz 预览与原图按需流式导出至系统相册 `Pictures/LuminaFolio`（导出成功仅保留右上角翠绿对勾弹簧回弹 + 轻震动反馈）。
   - **全新流光钛金 App 图标与暗房启动页（v2.2.0）**：由 `assets/icon-master.jpeg` 经 `scripts/render-icons-from-master.py` 渲染全套拉丝香槟钛金自适应图标（含 ColorOS 超椭圆出血层）、Android 12+ 冷启动 Logo 与 Web Favicon；`scripts/generate-icons.mjs` 升级为 CI 资产完整性校验门禁。
   - **独立全屏设置页 & dnd-kit 策展拖拽排序**：设置页取消居中遮罩弹窗，升级为与「展厅」「光影色谱」同级的原生全屏可滚动页面（底栏常驻简洁切页，系统返回键回到展厅）；接入 `@dnd-kit`（`MouseSensor + TouchSensor` + `createPortal` 浮层）支持专题影集列表抓手拖拽排顺序，以及进入专题后一键开启「策展编排」长按拖拽编排作品展陈顺序（`Album.photoOrder` 向后兼容持久化）。
   - **应用内 OTA 更新**：`update-sources.ts` 实测国内高速源池 + 原生并发首包测速选优（校验 `50 4B 03 04` APK 魔数）+ `expectedSize` 进度兜底 + 5 秒 `< 80 KB/s` 低速自动换源 + 实时 MB/网速与取消/浏览器下载兜底。
@@ -25,6 +25,7 @@
 
 ## 2. 明确已移除模块（禁止无故加回）
 - **拾光抽卡**（已删除 `BlindBoxModal.tsx` 及关联样式，原入口替换为「取景印相」）
+- **单图装裱（4 种相框）**（已安全移除 UI 与样式，统一简洁无边框呈现，保留历史 `framingMode` 数据字段只读兼容）
 - **水印工坊**（保留 `library.json` 历史字段兼容，无 UI 入口）
 - **本地无损 ZIP 备份 / OPPO 换机迁移**（已删除 `backup-archive.ts`、`device-export.ts` 与 `fflate` 依赖）
 - **足迹地图**（已删除 `FootprintMapView.tsx` 与 `leaflet` 依赖；详情页仅保留只读 WGS-84 经纬度）

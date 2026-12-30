@@ -515,6 +515,52 @@ export function renderViewfinderPoster({
     ctx.fillRect(0, pr.y, layout.canvasW, seamThickness);
   }
 
+  // ==================== LAYER 2.5: CAMERA BACK SHADOWS (STRICTLY BEHIND LCD & BODY) ====================
+  // Must be painted BEFORE Layer 3 (LCD screen) so the ambient shadow never darkens the transparent LCD cutout!
+  const { x: dx, y: dy, w: dw, h: dh } = layout.deviceRect;
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(br.x, br.y, br.w, br.h);
+  ctx.clip();
+
+  // Fast radial ambient body shadow behind camera (avoids slow GPU alpha-blur on 120Hz preview)
+  if (!highQuality) {
+    const ambCx = dx + dw * 0.5;
+    const ambCy = dy + dh * 0.54;
+    const ambRx = dw * 0.56;
+    const ambRy = dh * 0.52;
+    ctx.save();
+    ctx.translate(ambCx, ambCy);
+    ctx.scale(1, ambRy / Math.max(1, ambRx));
+    const ambientGrad = ctx.createRadialGradient(0, 0, ambRx * 0.25, 0, 0, ambRx);
+    ambientGrad.addColorStop(0, 'rgba(0, 0, 0, 0.34)');
+    ambientGrad.addColorStop(0.7, 'rgba(0, 0, 0, 0.14)');
+    ambientGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = ambientGrad;
+    ctx.beginPath();
+    ctx.arc(0, 0, ambRx, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Grounded floor shadow directly under camera base
+  const shadowCx = dx + dw * 0.5;
+  const shadowCy = dy + dh * 0.968;
+  const shadowRx = dw * 0.44;
+  const shadowRy = Math.max(6, dh * 0.042);
+  ctx.translate(shadowCx, shadowCy);
+  ctx.scale(1, shadowRy / Math.max(1, shadowRx));
+  const floorShadow = ctx.createRadialGradient(0, 0, shadowRx * 0.15, 0, 0, shadowRx);
+  floorShadow.addColorStop(0, 'rgba(0, 0, 0, 0.42)');
+  floorShadow.addColorStop(0.6, 'rgba(0, 0, 0, 0.18)');
+  floorShadow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = floorShadow;
+  ctx.beginPath();
+  ctx.arc(0, 0, shadowRx, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
   // ==================== LAYER 3: LCD SCREEN CONTENT ====================
   const { x: sx, y: sy, w: sw, h: sh, r: sr } = layout.screenRect;
   const bleed = Math.max(1.2, layout.canvasW * 0.0014);
@@ -587,50 +633,6 @@ export function renderViewfinderPoster({
   ctx.restore();
 
   // ==================== LAYER 4: CAMERA BACKPLATE FOREGROUND ====================
-  const { x: dx, y: dy, w: dw, h: dh } = layout.deviceRect;
-
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(br.x, br.y, br.w, br.h);
-  ctx.clip();
-
-  // Fast radial ambient body shadow behind camera (avoids slow GPU alpha-blur on 120Hz preview)
-  if (!highQuality) {
-    const ambCx = dx + dw * 0.5;
-    const ambCy = dy + dh * 0.54;
-    const ambRx = dw * 0.56;
-    const ambRy = dh * 0.52;
-    ctx.save();
-    ctx.translate(ambCx, ambCy);
-    ctx.scale(1, ambRy / Math.max(1, ambRx));
-    const ambientGrad = ctx.createRadialGradient(0, 0, ambRx * 0.25, 0, 0, ambRx);
-    ambientGrad.addColorStop(0, 'rgba(0, 0, 0, 0.34)');
-    ambientGrad.addColorStop(0.7, 'rgba(0, 0, 0, 0.14)');
-    ambientGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
-    ctx.fillStyle = ambientGrad;
-    ctx.beginPath();
-    ctx.arc(0, 0, ambRx, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-  }
-
-  // Grounded floor shadow directly under camera base
-  const shadowCx = dx + dw * 0.5;
-  const shadowCy = dy + dh * 0.968;
-  const shadowRx = dw * 0.44;
-  const shadowRy = Math.max(6, dh * 0.042);
-  ctx.translate(shadowCx, shadowCy);
-  ctx.scale(1, shadowRy / Math.max(1, shadowRx));
-  const floorShadow = ctx.createRadialGradient(0, 0, shadowRx * 0.15, 0, 0, shadowRx);
-  floorShadow.addColorStop(0, 'rgba(0, 0, 0, 0.42)');
-  floorShadow.addColorStop(0.6, 'rgba(0, 0, 0, 0.18)');
-  floorShadow.addColorStop(1, 'rgba(0, 0, 0, 0)');
-  ctx.fillStyle = floorShadow;
-  ctx.beginPath();
-  ctx.arc(0, 0, shadowRx, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
-
   if (deviceImg) {
     ctx.save();
     if (highQuality) {

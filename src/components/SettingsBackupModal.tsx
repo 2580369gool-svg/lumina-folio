@@ -45,7 +45,7 @@ export const SettingsPageView = memo(function SettingsPageView({
   active,
   snapshot,
   storageStats,
-  currentVersion = '2.2.0',
+  currentVersion = '2.2.1',
   checkingUpdate = false,
   onCheckUpdate,
   onClose,

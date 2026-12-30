@@ -72,7 +72,7 @@ jobs:
             echo "::error::No APK found in release output!"
             exit 1
           fi
-          OUT_APK="流光影集_OPPO_FindX9Pro_v2.2.0.apk"
+          OUT_APK="流光影集_OPPO_FindX9Pro_v2.2.1.apk"
           cp "$RAW_APK" "$OUT_APK"
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name "apksigner" | sort -V | tail -n 1)
           "$APKSIGNER" verify --verbose "$OUT_APK"
@@ -86,21 +86,20 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: lumina-folio-release-apk
-          path: 流光影集_OPPO_FindX9Pro_v2.2.0.apk
+          path: 流光影集_OPPO_FindX9Pro_v2.2.1.apk
           if-no-files-found: error
 
       - name: Publish latest APK to GitHub Release
         if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.2.0
-          name: "流光影集 Lumina Folio v2.2.0 (全新流光钛金图标、Motion 弹簧交互、EXIF 滚轮、全屏设置与策展排序)"
+          tag_name: v2.2.1
+          name: "流光影集 Lumina Folio v2.2.1 (取景印相竖版左右分栏、预览亮度修复、精简看图底栏与双层动效图标)"
           body: |
-            ### 流光影集 v2.2.0 更新说明
-            - **全新流光钛金 App 图标与暗房启动页**：采用拉丝香槟钛金几何 L 框与暖金棱镜流光折射主视觉，适配 Android/ColorOS 超椭圆自适应图标防裁切出血与 Android 12+ 冷启动画面。
-            - **Motion 物理弹簧液态交互**：底栏主导航、顶栏分段与 3 视图切换器全面升级为 `layoutId` 临界阻尼液态玻璃滑块；入馆菜单、排序菜单与 EXIF 完整档案支持顶栏抓手下拉阻尼关闭；取景印相保存成功新增翠绿对勾弹簧回弹。
-            - **NumberFlow 相机 EXIF 滚轮表盘**：看图页焦段、光圈、快门分母与 ISO 升级为防抖隔离滚轮表盘（连续快划 120Hz 零卡顿），OTA 进度/网速与各处馆藏统计同步等宽滚动。
-            - **独立全屏设置页 & dnd-kit 策展排序**：设置页升级为与展厅、光影色谱同级的全屏页面；支持影集列表抓手拖拽排序及专题内长按作品编排影展顺序。
-            - **120Hz 首图打开与全局流畅度优化**：根治冷启动展厅点击首张照片的 FLIP 掉帧问题，全面优化图片异步解码与后台任务调度，完整保留全部历史馆藏。
-          files: 流光影集_OPPO_FindX9Pro_v2.2.0.apk
+            ### 流光影集 v2.2.1 更新说明
+            - **修复取景印相预览屏幕发暗 Bug**：调整 Canvas 绘制层级，将相机背影与地面投影严格移至机背 LCD 画面底层，彻底消除预览态屏幕画面偏暗与导出亮度不一致的问题。
+            - **取景印相竖版左右分栏与 120Hz 优化**：竖版照片自动切换「左照片 + 右顺时针 90° 竖握机身」横向构图，横版维持经典上下构图；拖拽与双指缩放期间实现零 React 重渲染，全程 120Hz 跟手；导出成功去掉顶部遮挡 Toast，仅保留右上角翠绿对勾弹簧动效。
+            - **安全移除装裱功能**：看图页统一简洁无边框呈现，底栏工具栏恢复对称单行三键（影集 / 取景印相 / 移除），100% 兼容历史馆藏数据。
+            - **双层动效自适应图标**：修复 ColorOS 桌面缩放与回弹动效割裂感，启动页更融洽。
+          files: 流光影集_OPPO_FindX9Pro_v2.2.1.apk
           make_latest: true
