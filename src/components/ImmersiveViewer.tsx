@@ -20,7 +20,7 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { triggerFlipSnapHaptic, triggerLightHaptic, triggerLivePhotoHaptic } from '../media/haptics';
 import type { ColorFamily, PhotoPaletteEntry } from '../media/palette-extractor';
 import { luminaMediaBridge } from '../native/lumina-media';
@@ -52,8 +52,12 @@ import {
   parseFocalRolling,
   parseShutterRolling,
   RollingNumber,
-  RollingNumberGroup,
 } from './RollingNumber';
+
+const IS_TEST_ENV =
+  typeof import.meta !== 'undefined' &&
+  typeof (import.meta as { env?: { MODE?: string } }).env !== 'undefined' &&
+  (import.meta as { env?: { MODE?: string } }).env?.MODE === 'test';
 
 interface ImmersiveViewerProps {
   photos: PhotoItem[];
@@ -112,6 +116,7 @@ export function ImmersiveViewer({
 
   const [editingBack, setEditingBack] = useState(false);
   const [exifOpen, setExifOpen] = useState(false);
+  const [settledExifId, setSettledExifId] = useState<string>(() => photos[currentIndex]?.id ?? '');
   const [pickingFrames, setPickingFrames] = useState(false);
   const [pickingAlbums, setPickingAlbums] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
@@ -770,26 +775,45 @@ export function ImmersiveViewer({
     optimisticIndex !== null && photos[optimisticIndex] ? optimisticIndex : currentIndex;
   const displayPhoto = photos[displayIdx] ?? photo;
 
+  // Debounce EXIF dial rolling updates off the critical swipe-commit frame so rapid swipes stay 120Hz.
+  useEffect(() => {
+    const targetId = displayPhoto?.id ?? '';
+    if (!targetId) return;
+    if (IS_TEST_ENV) {
+      setSettledExifId(targetId);
+      return;
+    }
+    const timer = setTimeout(() => {
+      setSettledExifId(targetId);
+    }, 75);
+    return () => clearTimeout(timer);
+  }, [displayPhoto?.id]);
+
+  const exifDialPhoto = useMemo(
+    () => photos.find((p) => p.id === settledExifId) ?? displayPhoto,
+    [photos, settledExifId, displayPhoto]
+  );
+
   const thumbUrl = thumbUrls[photo.id] || '';
-  const displayFocalLabel = getPhotoFocalLabel(displayPhoto);
+  const displayFocalLabel = getPhotoFocalLabel(exifDialPhoto);
   const cleanTitle = sanitizeImportedTitle(displayPhoto.backNote.title, displayPhoto.fileName);
   const cameraHeadline =
     cleanTitle ||
     [displayPhoto.exif.model, displayPhoto.exif.lensModel].filter(Boolean).join(' · ') ||
     displayPhoto.collectionNumber;
   const focalParsed = parseFocalRolling(displayFocalLabel);
-  const shutterParsed = parseShutterRolling(displayPhoto.exif.exposureTime);
+  const shutterParsed = parseShutterRolling(exifDialPhoto.exif.exposureTime);
   const hasAnyExifToken = Boolean(
     displayFocalLabel ||
-      displayPhoto.exif.fNumber ||
-      displayPhoto.exif.exposureTime ||
-      displayPhoto.exif.iso
+      exifDialPhoto.exif.fNumber ||
+      exifDialPhoto.exif.exposureTime ||
+      exifDialPhoto.exif.iso
   );
   const exifTokenOrder: Array<'focal' | 'aperture' | 'shutter' | 'iso'> = [];
   if (displayFocalLabel) exifTokenOrder.push('focal');
-  if (displayPhoto.exif.fNumber) exifTokenOrder.push('aperture');
-  if (displayPhoto.exif.exposureTime) exifTokenOrder.push('shutter');
-  if (displayPhoto.exif.iso) exifTokenOrder.push('iso');
+  if (exifDialPhoto.exif.fNumber) exifTokenOrder.push('aperture');
+  if (exifDialPhoto.exif.exposureTime) exifTokenOrder.push('shutter');
+  if (exifDialPhoto.exif.iso) exifTokenOrder.push('iso');
 
   const viewportW = typeof window !== 'undefined' ? window.innerWidth || 360 : 360;
   const viewportH = typeof window !== 'undefined' ? window.innerHeight || 785 : 785;
@@ -1135,53 +1159,54 @@ export function ImmersiveViewer({
             </div>
 
             <div className="plaque-row-2" onClick={() => setExifOpen(true)} style={{ cursor: 'pointer' }}>
-              <RollingNumberGroup>
-                <div className="plaque-exif-parts">
-                  {hasAnyExifToken ? (
-                    exifTokenOrder.map((kind, idx) => (
-                      <span key={kind} className="plaque-exif-token">
-                        {idx > 0 && <span className="plaque-exif-sep">· </span>}
-                        {kind === 'focal' &&
-                          (focalParsed ? (
-                            <RollingNumber
-                              value={focalParsed.value}
-                              suffix={focalParsed.suffix}
-                              format={{ maximumFractionDigits: 1 }}
-                            />
-                          ) : (
-                            displayFocalLabel
-                          ))}
-                        {kind === 'aperture' && displayPhoto.exif.fNumber && (
+              <div className="plaque-exif-parts">
+                {hasAnyExifToken ? (
+                  exifTokenOrder.map((kind, idx) => (
+                    <span key={kind} className="plaque-exif-token">
+                      {idx > 0 && <span className="plaque-exif-sep">· </span>}
+                      {kind === 'focal' &&
+                        (focalParsed ? (
                           <RollingNumber
-                            value={displayPhoto.exif.fNumber}
-                            prefix="f/"
-                            format={{ minimumFractionDigits: 0, maximumFractionDigits: 2 }}
+                            isolate
+                            value={focalParsed.value}
+                            suffix={focalParsed.suffix}
+                            format={{ maximumFractionDigits: 1 }}
                           />
-                        )}
-                        {kind === 'shutter' &&
-                          (shutterParsed ? (
-                            <RollingNumber
-                              value={shutterParsed.value}
-                              prefix={shutterParsed.prefix}
-                              suffix={shutterParsed.suffix}
-                              format={{
-                                minimumFractionDigits: shutterParsed.maxFractionDigits,
-                                maximumFractionDigits: shutterParsed.maxFractionDigits,
-                              }}
-                            />
-                          ) : (
-                            displayPhoto.exif.exposureTime
-                          ))}
-                        {kind === 'iso' && displayPhoto.exif.iso && (
-                          <RollingNumber value={displayPhoto.exif.iso} prefix="ISO " />
-                        )}
-                      </span>
-                    ))
-                  ) : (
-                    <span className="plaque-exif-token">RAW ORIGINAL</span>
-                  )}
-                </div>
-              </RollingNumberGroup>
+                        ) : (
+                          displayFocalLabel
+                        ))}
+                      {kind === 'aperture' && exifDialPhoto.exif.fNumber && (
+                        <RollingNumber
+                          isolate
+                          value={exifDialPhoto.exif.fNumber}
+                          prefix="f/"
+                          format={{ minimumFractionDigits: 0, maximumFractionDigits: 2 }}
+                        />
+                      )}
+                      {kind === 'shutter' &&
+                        (shutterParsed ? (
+                          <RollingNumber
+                            isolate
+                            value={shutterParsed.value}
+                            prefix={shutterParsed.prefix}
+                            suffix={shutterParsed.suffix}
+                            format={{
+                              minimumFractionDigits: shutterParsed.maxFractionDigits,
+                              maximumFractionDigits: shutterParsed.maxFractionDigits,
+                            }}
+                          />
+                        ) : (
+                          exifDialPhoto.exif.exposureTime
+                        ))}
+                      {kind === 'iso' && exifDialPhoto.exif.iso && (
+                        <RollingNumber isolate value={exifDialPhoto.exif.iso} prefix="ISO " />
+                      )}
+                    </span>
+                  ))
+                ) : (
+                  <span className="plaque-exif-token">RAW ORIGINAL</span>
+                )}
+              </div>
 
               {displayPhoto.isLivePhoto && !onBack && (
                 <div

@@ -1,5 +1,6 @@
 import { Camera, Images, Palette, Plus, Settings } from 'lucide-react';
 import { m } from 'motion/react';
+import { memo } from 'react';
 import { triggerLightHaptic } from '../media/haptics';
 import { SPRING_CAPSULE } from '../motion/spring';
 
@@ -14,7 +15,7 @@ interface FloatingDockProps {
   onOpenSettings: () => void;
 }
 
-export function FloatingDock({
+export const FloatingDock = memo(function FloatingDock({
   activeSection,
   chromeHidden = false,
   hasPhotos,
@@ -97,4 +98,4 @@ export function FloatingDock({
       })}
     </nav>
   );
-}
+});

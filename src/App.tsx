@@ -450,6 +450,43 @@ export function App({ fsOverride, previewOverride }: AppProps) {
     setAlbumModalOpen(true);
   }, []);
 
+  const handleStartSlideshow = useCallback(() => {
+    setSlideshowOpen(true);
+  }, []);
+
+  const handleToggleThemeQuick = useCallback(() => {
+    const nextMode: ThemeMode = effectiveTheme === 'dark' ? 'light' : 'dark';
+    handleSwitchTheme(nextMode);
+  }, [effectiveTheme]);
+
+  const handleDockGoGallery = useCallback(() => {
+    setSpectrumOpen(false);
+    setActiveTab('gallery');
+    setViewfinderOpen(false);
+    setSettingsOpen(false);
+    setChromeHidden(false);
+  }, []);
+
+  const handleDockOpenViewfinder = useCallback(() => {
+    setViewfinderPhotoId(visiblePhotosRef.current[0]?.id ?? store.snapshot.photos[0]?.id ?? null);
+    setViewfinderOpen(true);
+  }, [store.snapshot.photos]);
+
+  const handleDockOpenImportMenu = useCallback(() => {
+    setImportSheetOpen(true);
+  }, []);
+
+  const handleDockOpenSpectrum = useCallback(() => {
+    setSpectrumOpen(true);
+    setViewfinderOpen(false);
+    setSettingsOpen(false);
+    setChromeHidden(false);
+  }, []);
+
+  const handleDockOpenSettings = useCallback(() => {
+    setSettingsOpen(true);
+  }, []);
+
   const activeViewerIndex = useMemo(
     () => (viewerPhotoId ? store.visiblePhotos.findIndex((p) => p.id === viewerPhotoId) : -1),
     [viewerPhotoId, store.visiblePhotos]
@@ -531,12 +568,9 @@ export function App({ fsOverride, previewOverride }: AppProps) {
             onFilterChange={store.setFilter}
             facets={store.facets}
             albums={store.snapshot.albums}
-            onStartSlideshow={() => setSlideshowOpen(true)}
-            onOpenAlbumManager={() => setAlbumModalOpen(true)}
-            onToggleTheme={() => {
-              const nextMode: ThemeMode = effectiveTheme === 'dark' ? 'light' : 'dark';
-              handleSwitchTheme(nextMode);
-            }}
+            onStartSlideshow={handleStartSlideshow}
+            onOpenAlbumManager={handleOpenAlbumManager}
+            onToggleTheme={handleToggleThemeQuick}
           />
         )}
 
@@ -584,25 +618,11 @@ export function App({ fsOverride, previewOverride }: AppProps) {
         }
         chromeHidden={activeViewerIndex >= 0 || viewfinderOpen || chromeHidden}
         hasPhotos={store.snapshot.photos.length > 0}
-        onGoGallery={() => {
-          setSpectrumOpen(false);
-          setActiveTab('gallery');
-          setViewfinderOpen(false);
-          setSettingsOpen(false);
-          setChromeHidden(false);
-        }}
-        onOpenViewfinder={() => {
-          setViewfinderPhotoId(store.visiblePhotos[0]?.id ?? store.snapshot.photos[0]?.id ?? null);
-          setViewfinderOpen(true);
-        }}
-        onOpenImportMenu={() => setImportSheetOpen(true)}
-        onOpenSpectrum={() => {
-          setSpectrumOpen(true);
-          setViewfinderOpen(false);
-          setSettingsOpen(false);
-          setChromeHidden(false);
-        }}
-        onOpenSettings={() => setSettingsOpen(true)}
+        onGoGallery={handleDockGoGallery}
+        onOpenViewfinder={handleDockOpenViewfinder}
+        onOpenImportMenu={handleDockOpenImportMenu}
+        onOpenSpectrum={handleDockOpenSpectrum}
+        onOpenSettings={handleDockOpenSettings}
       />
 
       {/* Liquid Glass "+ 入馆" Dual-Option Sheet (Album Import / Native Camera) */}

@@ -15,7 +15,7 @@ import {
   Sun,
   X,
 } from 'lucide-react';
-import { useState } from 'react';
+import { memo, useState } from 'react';
 import { m } from 'motion/react';
 import { triggerLightHaptic } from '../media/haptics';
 import { SPRING_CAPSULE, SpringSheet } from '../motion/spring';
@@ -66,7 +66,7 @@ interface GalleryHeaderProps {
   onToggleTheme?: () => void;
 }
 
-export function GalleryHeader({
+export const GalleryHeader = memo(function GalleryHeader({
   settings,
   effectiveTheme = 'dark',
   chromeHidden = false,
@@ -390,4 +390,4 @@ export function GalleryHeader({
     </SpringSheet>
     </>
   );
-}
+});

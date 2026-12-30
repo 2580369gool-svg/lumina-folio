@@ -813,6 +813,7 @@
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
+  contain: layout style;
 }
 .plaque-exif-token {
   white-space: nowrap;

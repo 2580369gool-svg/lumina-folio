@@ -37,6 +37,10 @@
 ## 变更日志（按日期倒序）
 
 ### 2026-12-30（`v2.1.2` 持续迭代：NumberFlow 摄影 EXIF 滚轮表盘与等宽数字动画）
+- **修复大图切图时 NumberFlow 与 Motion 叠加导致的 120Hz 掉帧卡顿**
+  - **根因**：1）`ImmersiveViewer` 底部 `.exif-plaque-compact.lg-surface` 带 `backdrop-filter: blur(18px)`，内部叠加 `<NumberFlowGroup>` 同步 `getBoundingClientRect()` 强制回流 + `willChange` 在 Shadow DOM 爆出十余个独立合成层，恰逢切图关键帧与环境光过渡引发毛玻璃逐帧重栅格化；2）切图调用 `setViewerPhotoId` 触发 `App` 重渲染，未 `memo` 化的 `FloatingDock` / `GalleryHeader` 携带 `motion` `layoutId` 跟着重复投影快照。
+  - **改动**：移除 `RollingNumber` 上的 `willChange` 并收紧滚轮至 260ms；看图器 EXIF 去掉 `NumberFlowGroup`、改用 `isolate` + `.plaque-exif-parts` `contain: layout style` + 75ms 切图防抖（连划零触发，停稳后优雅滚动）；`FloatingDock` / `GalleryHeader` 加上 `React.memo` 并在 `App.tsx` 稳定化所有回调。
+  - **涉及文件**：`src/components/RollingNumber.tsx`、`src/components/ImmersiveViewer.tsx`、`src/components/FloatingDock.tsx`、`src/components/GalleryHeader.tsx`、`src/App.tsx`、`src/styles/components.css`。
 - **轻量接入 `@number-flow/react` 打造相机参数表盘与零抖动进度计数**（版本号暂维持 `v2.1.2` / `versionCode 11` 待全量完成后统一升级）
   - **改动**：封装 `src/components/RollingNumber.tsx`（`RollingNumber` + `RollingNumberGroup` + `parseShutterRolling` / `parseFocalRolling` / `splitSpeedForRolling`，生产环境采用等宽 `tabular-nums` + 420ms 临界缓动滚轮，测试环境直出等价文本零 Shadow DOM 冲突）；重构 `ImmersiveViewer.tsx` 底部 EXIF 参数卡为固定语义槽位（`focal` / `aperture` / `shutter` / `iso`）避免切图销毁重建，实现左右划切图时焦段、光圈、快门分母与 ISO 丝滑滚动；同步升级 `AppUpdateModal` 实时进度/MB/网速、`GalleryHeader` 馆藏与影集计数、`SpectrumWallView` 色系幅数及 `SettingsBackupModal` 存储三格统计；新增 `tests/number-flow-ui.test.tsx`。
   - **涉及文件**：`src/components/RollingNumber.tsx`、`src/components/ImmersiveViewer.tsx`、`src/components/AppUpdateModal.tsx`、`src/components/GalleryHeader.tsx`、`src/components/SpectrumWallView.tsx`、`src/components/SettingsBackupModal.tsx`、`src/styles/components.css`、`tests/number-flow-ui.test.tsx`。

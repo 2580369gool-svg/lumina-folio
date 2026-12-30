@@ -7,17 +7,17 @@ const IS_TEST_ENV =
   (import.meta as { env?: { MODE?: string } }).env?.MODE === 'test';
 
 const LUMINA_TRANSFORM_TIMING: EffectTiming = {
-  duration: 420,
+  duration: 260,
   easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
 };
 
 const LUMINA_SPIN_TIMING: EffectTiming = {
-  duration: 420,
+  duration: 260,
   easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
 };
 
 const LUMINA_OPACITY_TIMING: EffectTiming = {
-  duration: 220,
+  duration: 160,
   easing: 'ease-out',
 };
 
@@ -30,6 +30,8 @@ export interface RollingNumberProps {
   style?: CSSProperties;
   /** Disable comma separators by default for photography EXIF / UI counters. */
   useGrouping?: boolean;
+  /** Opt out of parent NumberFlowGroup synchronous layout measurements. */
+  isolate?: boolean;
 }
 
 export function RollingNumber({
@@ -40,6 +42,7 @@ export function RollingNumber({
   className,
   style,
   useGrouping = false,
+  isolate = false,
 }: RollingNumberProps) {
   const safeValue = Number.isFinite(value) ? value : 0;
   const mergedFormat: Format = {
@@ -65,12 +68,12 @@ export function RollingNumber({
       format={mergedFormat}
       prefix={prefix}
       suffix={suffix}
+      isolate={isolate}
       className={className ? `rolling-num ${className}` : 'rolling-num'}
       style={style}
       transformTiming={LUMINA_TRANSFORM_TIMING}
       spinTiming={LUMINA_SPIN_TIMING}
       opacityTiming={LUMINA_OPACITY_TIMING}
-      willChange
     />
   );
 }
