@@ -964,29 +964,6 @@
   font-size: 0.58rem;
   color: rgba(248, 250, 252, 0.56);
 }
-.polaroid-caption {
-  position: absolute;
-  left: 12px;
-  right: 12px;
-  bottom: 11px;
-  display: flex;
-  justify-content: space-between;
-  font-family: 'JetBrains Mono', monospace;
-  font-size: 0.58rem;
-  letter-spacing: 0.08em;
-  color: #f59e0b;
-}
-.museum-caption {
-  position: absolute;
-  left: 14px;
-  right: 14px;
-  bottom: 6px;
-  text-align: center;
-  font-family: 'Cormorant Garamond', Georgia, serif;
-  font-style: italic;
-  font-size: 0.64rem;
-  color: #5c4f3a;
-}
 
 /* ==================== Sheets & Modals (Guaranteed Android Paint + Motion Spring) ==================== */
 .sheet-overlay {

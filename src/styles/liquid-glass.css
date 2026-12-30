@@ -285,59 +285,13 @@ select {
   letter-spacing: 0.02em;
 }
 
-/* ==================== 4 Single-Photo Framing Modes (No backdrop-filter inside 3D!) ==================== */
+/* ==================== Borderless 3D Photo Slab (No backdrop-filter inside 3D!) ==================== */
 .frame-borderless {
   padding: 0;
   background: transparent;
   border-radius: 14px;
   border: none;
   box-shadow: none;
-}
-
-.frame-crystal {
-  padding: 10px;
-  border-radius: 20px;
-  background: linear-gradient(
-    135deg,
-    rgba(255, 255, 255, 0.28) 0%,
-    rgba(148, 163, 184, 0.12) 48%,
-    rgba(255, 255, 255, 0.22) 100%
-  );
-  border: 1.2px solid rgba(255, 255, 255, 0.62);
-  box-shadow:
-    inset 0 1.5px 2px rgba(255, 255, 255, 0.82),
-    inset 0 -1px 2px rgba(255, 255, 255, 0.2),
-    0 22px 48px rgba(0, 0, 0, 0.65);
-}
-.frame-crystal .frame-inner-media {
-  border-radius: 12px;
-  overflow: hidden;
-}
-
-.frame-museum {
-  padding: 14px 14px 26px;
-  border-radius: 6px;
-  background: linear-gradient(160deg, #f7f4ed 0%, #e9e2d4 100%);
-  border: 1px solid rgba(255, 255, 255, 0.9);
-  box-shadow: 0 22px 48px rgba(0, 0, 0, 0.68);
-}
-.frame-museum .frame-inner-media {
-  border-radius: 2px;
-  overflow: hidden;
-  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.38);
-}
-
-.frame-polaroid {
-  padding: 10px 10px 38px;
-  border-radius: 10px;
-  background: linear-gradient(175deg, #1b1c22 0%, #101116 100%);
-  border: 1px solid rgba(251, 191, 36, 0.36);
-  box-shadow: 0 22px 48px rgba(0, 0, 0, 0.68);
-  position: relative;
-}
-.frame-polaroid .frame-inner-media {
-  border-radius: 4px;
-  overflow: hidden;
 }
 
 /* ==================== Balanced 2-Column Flex Masonry ==================== */

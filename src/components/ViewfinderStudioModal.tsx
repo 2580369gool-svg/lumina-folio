@@ -510,11 +510,9 @@ export function ViewfinderStudioModal({
         exportSavedTimerRef.current = null;
       }, 2200);
 
-      onNotify(
-        usedThumbFallback
-          ? '系统原图已失效，已基于馆藏缩略图导出至相册 Pictures/LuminaFolio'
-          : '高清取景印相已保存至相册 Pictures/LuminaFolio'
-      );
+      if (usedThumbFallback) {
+        onNotify('系统原图已失效，已基于馆藏缩略图导出至相册 Pictures/LuminaFolio');
+      }
     } catch (err) {
       const msg = err instanceof Error ? err.message : '导出失败，请重试';
       onNotify(`导出失败：${msg}`);

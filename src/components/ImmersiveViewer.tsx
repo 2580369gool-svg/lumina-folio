@@ -8,7 +8,6 @@ import {
   ChevronLeft,
   Edit3,
   FolderHeart,
-  Frame,
   Info,
   Italic,
   Link2,
@@ -41,7 +40,6 @@ import type {
   BackFontFamily,
   BackInkColor,
   BackSideNote,
-  FramingMode,
   PhotoItem,
 } from '../types/library';
 import { AmbientBackdrop } from './AmbientBackdrop';
@@ -117,7 +115,6 @@ export function ImmersiveViewer({
   const [editingBack, setEditingBack] = useState(false);
   const [exifOpen, setExifOpen] = useState(false);
   const [settledExifId, setSettledExifId] = useState<string>(() => photos[currentIndex]?.id ?? '');
-  const [pickingFrames, setPickingFrames] = useState(false);
   const [pickingAlbums, setPickingAlbums] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [stageBox, setStageBox] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
@@ -808,23 +805,13 @@ export function ImmersiveViewer({
   const chromeShown = gState.chromeVisible && chromeOpenReady && heroPhase !== 'closing';
 
   const renderAdjacentSlide = (adjPhoto: PhotoItem, offsetPx: number) => {
-    const framingPad =
-      adjPhoto.framingMode === 'museum'
-        ? { w: 28, h: 40 }
-        : adjPhoto.framingMode === 'polaroid'
-          ? { w: 20, h: 48 }
-          : adjPhoto.framingMode === 'crystal'
-            ? { w: 20, h: 20 }
-            : { w: 0, h: 0 };
     const rawW = adjPhoto.width || 4;
     const rawH = adjPhoto.height || 3;
-    const availW = Math.max(80, cardMaxW - framingPad.w);
-    const availH = Math.max(80, cardMaxH - framingPad.h);
+    const availW = Math.max(80, cardMaxW);
+    const availH = Math.max(80, cardMaxH);
     const scale = Math.min(availW / rawW, availH / rawH);
     const mediaW = Math.max(1, Math.round(rawW * scale));
     const mediaH = Math.max(1, Math.round(rawH * scale));
-    const cardW = mediaW + framingPad.w;
-    const cardH = mediaH + framingPad.h;
     const url = thumbUrls[adjPhoto.id];
 
     return (
@@ -842,10 +829,10 @@ export function ImmersiveViewer({
         }}
       >
         <div
-          className={`frame-${adjPhoto.framingMode}`}
+          className="frame-borderless"
           style={{
-            width: cardW,
-            height: cardH,
+            width: mediaW,
+            height: mediaH,
             position: 'relative',
             overflow: 'hidden',
           }}
@@ -1051,29 +1038,6 @@ export function ImmersiveViewer({
 
       {/* ==================== NON-OVERLAPPING COMPACT BOTTOM ZONE ==================== */}
       <div className={`viewer-bottom-zone ${chromeShown ? '' : 'is-hidden'}`}>
-        {pickingFrames && (
-          <div className="row lg-surface" style={{ padding: '6px 8px', borderRadius: 16, justifyContent: 'center' }}>
-            {(
-              [
-                ['borderless', '无界流光'],
-                ['crystal', '液态晶砖'],
-                ['museum', '美术馆白框'],
-                ['polaroid', '暗房胶片纸'],
-              ] as Array<[FramingMode, string]>
-            ).map(([m, label]) => (
-              <button
-                key={m}
-                type="button"
-                className={`lg-pill ${photo.framingMode === m ? 'active' : ''}`}
-                style={{ padding: '5px 9px', fontSize: '0.72rem' }}
-                onClick={() => void onUpdateMeta(photo.id, { framingMode: m })}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-        )}
-
         {pickingAlbums && (
           <div className="row lg-surface" style={{ padding: '7px 10px', borderRadius: 16 }}>
             <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>影集：</span>
@@ -1260,22 +1224,8 @@ export function ImmersiveViewer({
           <div className="vc-row-tools">
             <button
               type="button"
-              className={`lg-pill ${pickingFrames ? 'active' : ''}`}
-              onClick={() => {
-                setPickingFrames((v) => !v);
-                setPickingAlbums(false);
-              }}
-            >
-              <Frame size={12} /> 装裱
-            </button>
-
-            <button
-              type="button"
               className={`lg-pill ${pickingAlbums ? 'active' : ''}`}
-              onClick={() => {
-                setPickingAlbums((v) => !v);
-                setPickingFrames(false);
-              }}
+              onClick={() => setPickingAlbums((v) => !v)}
             >
               <FolderHeart size={12} /> 影集
             </button>

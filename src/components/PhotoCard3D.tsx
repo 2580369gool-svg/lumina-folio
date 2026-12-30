@@ -70,25 +70,16 @@ export const PhotoCard3D = memo(function PhotoCard3D({
   onExploreSimilarColor,
   deferBackFace = false,
 }: PhotoCard3DProps) {
-  const framingPad =
-    photo.framingMode === 'museum'
-      ? { w: 28, h: 40, radius: 6 }
-      : photo.framingMode === 'polaroid'
-        ? { w: 20, h: 48, radius: 10 }
-        : photo.framingMode === 'crystal'
-          ? { w: 20, h: 20, radius: 20 }
-          : { w: 0, h: 0, radius: 14 };
-
   const rawW = photo.width || 4;
   const rawH = photo.height || 3;
-  const availMediaW = Math.max(80, maxWidthPx - framingPad.w);
-  const availMediaH = Math.max(80, maxHeightPx - framingPad.h);
+  const availMediaW = Math.max(80, maxWidthPx);
+  const availMediaH = Math.max(80, maxHeightPx);
   const scale = Math.min(availMediaW / rawW, availMediaH / rawH);
   const mediaW = Math.max(1, Math.round(rawW * scale));
   const mediaH = Math.max(1, Math.round(rawH * scale));
 
-  const cardW = mediaW + framingPad.w;
-  const cardH = mediaH + framingPad.h;
+  const cardW = mediaW;
+  const cardH = mediaH;
   const resolvedPalette = paletteEntry ?? buildFallbackPaletteEntry(photo);
 
   const glareAngle = 115 + (((rotationY % 360) + 360) % 360) * 0.42;
@@ -137,7 +128,7 @@ export const PhotoCard3D = memo(function PhotoCard3D({
         {/* ==================== FRONT 3D PLANE (z = +1px, clean artifact-free edges) ==================== */}
         <div className="slab-plane-front" style={{ touchAction: 'none' }}>
           <div
-            className={`frame-${photo.framingMode}`}
+            className="frame-borderless"
             style={{
               width: '100%',
               height: '100%',
@@ -211,23 +202,6 @@ export const PhotoCard3D = memo(function PhotoCard3D({
                 />
               </div>
             </div>
-
-            {photo.framingMode === 'museum' && (
-              <div className="museum-caption">
-                {cleanTitle || photo.collectionNumber} · {dateStr}
-              </div>
-            )}
-
-            {photo.framingMode === 'polaroid' && (
-              <div className="polaroid-caption">
-                <span>{photo.exif.model ?? 'ARCHIVE RAW'}</span>
-                <span>
-                  {[focalLabel, photo.exif.fNumber ? `f/${photo.exif.fNumber}` : '']
-                    .filter(Boolean)
-                    .join(' ') || photo.collectionNumber}
-                </span>
-              </div>
-            )}
           </div>
         </div>
 
@@ -237,7 +211,7 @@ export const PhotoCard3D = memo(function PhotoCard3D({
           <div
             className="back-paper"
             style={{
-              borderRadius: framingPad.radius,
+              borderRadius: 14,
               touchAction: 'none',
               ['--back-tint' as string]: `${photo.palette[0]}36`,
             }}
