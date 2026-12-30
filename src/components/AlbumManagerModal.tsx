@@ -1,7 +1,7 @@
 import {
   closestCenter,
   DndContext,
-  PointerSensor,
+  MouseSensor,
   TouchSensor,
   useSensor,
   useSensors,
@@ -54,7 +54,7 @@ function SortableAlbumRow({
   });
 
   const style: React.CSSProperties = {
-    transform: CSS.Transform.toString(transform),
+    transform: CSS.Translate.toString(transform),
     transition,
   };
 
@@ -72,7 +72,7 @@ function SortableAlbumRow({
           {...attributes}
           {...listeners}
         >
-          <GripVertical size={15} />
+          <GripVertical size={16} />
         </button>
       )}
       <div style={{ cursor: 'pointer', flex: 1, minWidth: 0 }} onClick={onSelect}>
@@ -119,9 +119,11 @@ export function AlbumManagerModal({
   useBackHandler(open, onClose);
   useScrollLock(open);
 
+  // Dedicated grip handle has touch-action: none, so instant MouseSensor + TouchSensor gives
+  // immediate 1:1 dragging without competing with PointerSensor on Android WebView.
   const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
-    useSensor(TouchSensor, { activationConstraint: { delay: 120, tolerance: 5 } })
+    useSensor(MouseSensor, { activationConstraint: { distance: 4 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 0, tolerance: 4 } })
   );
 
   const handleCreate = async () => {
@@ -188,7 +190,7 @@ export function AlbumManagerModal({
       </div>
 
       <span className="field-label">
-        已有专题（{canDrag ? '按住左侧图标拖动排序 · ' : ''}删除影集不删原图）
+        已有专题（{canDrag ? '按住左侧抓手上下拖动排序 · ' : ''}删除影集不删原图）
       </span>
       {albums.length === 0 ? (
         <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>暂未建立专题影集。</p>

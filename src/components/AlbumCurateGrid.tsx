@@ -2,7 +2,7 @@ import {
   closestCenter,
   DndContext,
   DragOverlay,
-  PointerSensor,
+  MouseSensor,
   TouchSensor,
   useSensor,
   useSensors,
@@ -18,6 +18,7 @@ import {
 import { CSS } from '@dnd-kit/utilities';
 import { Check, GripVertical } from 'lucide-react';
 import { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { triggerFlipSnapHaptic, triggerLightHaptic } from '../media/haptics';
 import { sanitizeImportedTitle } from '../storage/library-repo';
 import type { PhotoItem } from '../types/library';
@@ -42,7 +43,7 @@ function SortableCurateCard({ photo, index, thumbUrl }: SortablePhotoCardProps) 
   });
 
   const style: React.CSSProperties = {
-    transform: CSS.Transform.toString(transform),
+    transform: CSS.Translate.toString(transform),
     transition,
   };
 
@@ -78,12 +79,14 @@ export function AlbumCurateGrid({
 }: AlbumCurateGridProps) {
   const [activeId, setActiveId] = useState<string | null>(null);
 
+  // IMPORTANT: Use MouseSensor + TouchSensor (NEVER PointerSensor + TouchSensor together,
+  // which double-fires on Android WebView touch and cancels drag).
   const sensors = useSensors(
-    useSensor(PointerSensor, {
+    useSensor(MouseSensor, {
       activationConstraint: { distance: 6 },
     }),
     useSensor(TouchSensor, {
-      activationConstraint: { delay: 160, tolerance: 6 },
+      activationConstraint: { delay: 180, tolerance: 8 },
     })
   );
 
@@ -111,12 +114,32 @@ export function AlbumCurateGrid({
     onReorder(nextIds);
   };
 
+  const overlayNode = (
+    <DragOverlay
+      zIndex={120}
+      dropAnimation={{ duration: 220, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }}
+    >
+      {activePhoto ? (
+        <div className="curate-card curate-card-overlay">
+          {thumbUrls[activePhoto.id] ? (
+            <img src={thumbUrls[activePhoto.id]} alt="" draggable={false} />
+          ) : (
+            <div className="curate-card-placeholder" />
+          )}
+          <span className="curate-index-badge">
+            {String(activeIndex + 1).padStart(2, '0')}
+          </span>
+        </div>
+      ) : null}
+    </DragOverlay>
+  );
+
   return (
-    <section className="curate-shell anim-reveal" aria-label={`编排专题影集 ${albumName} 顺序`}>
+    <section className="curate-shell" aria-label={`编排专题影集 ${albumName} 顺序`}>
       <div className="curate-banner lg-surface">
         <div className="curate-banner-text">
           <strong>策展编排中</strong>
-          <span>长按作品卡片拖动调整影展顺序，松手自动保存</span>
+          <span>长按照片微震后拖动换位，松手自动保存</span>
         </div>
         <button
           type="button"
@@ -151,20 +174,7 @@ export function AlbumCurateGrid({
           </div>
         </SortableContext>
 
-        <DragOverlay dropAnimation={{ duration: 220, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }}>
-          {activePhoto ? (
-            <div className="curate-card curate-card-overlay">
-              {thumbUrls[activePhoto.id] ? (
-                <img src={thumbUrls[activePhoto.id]} alt="" draggable={false} />
-              ) : (
-                <div className="curate-card-placeholder" />
-              )}
-              <span className="curate-index-badge">
-                {String(activeIndex + 1).padStart(2, '0')}
-              </span>
-            </div>
-          ) : null}
-        </DragOverlay>
+        {typeof document !== 'undefined' ? createPortal(overlayNode, document.body) : overlayNode}
       </DndContext>
     </section>
   );

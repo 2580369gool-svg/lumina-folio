@@ -40,6 +40,7 @@
 - **三大体验升级（版本号仍暂维持 `v2.1.2` / `versionCode 11` 待全量完成后统一升级）**
   - **设置页全屏化**：移除 `SettingsBackupModal` 的 `SpringModal` 遮罩与滚动锁，重构为与「展厅」「光影色谱」同级的全屏页面 `SettingsPageView`（保留 `SettingsBackupModal` 导出别名兼容），`FloatingDock` 底部常驻切换，支持返回键回展厅。
   - **取景印相保存对勾回弹**：`ViewfinderStudioModal` 导出按钮升级为 `AnimatePresence` + `m.button` 弹簧微交互，导出成功瞬间触发翠绿高光态与对勾旋转回弹 + 双拍震动，2.2s 后柔和恢复。
+  - **dnd-kit Android 触屏拖拽修复**：传感器由冲突的 `PointerSensor + TouchSensor` 改为互斥的 `MouseSensor + TouchSensor`（防止触屏双触发互相取消拖拽）；`AlbumCurateGrid` 移除带 `transform` 的 `.anim-reveal` 并将 `<DragOverlay>` 通过 `createPortal(..., document.body)` 挂载消除 `position: fixed` 坐标下移错位；`AlbumManagerModal` 抓手扩大至 `36×40px` 并采用 `delay: 0` 即时拖动。
   - **dnd-kit 策展拖拽排序**：安装 `@dnd-kit/core` / `@dnd-kit/sortable` / `@dnd-kit/utilities`；`Album` 新增向后兼容字段 `photoOrder?: string[]`；`AlbumManagerModal` 支持抓手/长按拖拽调整专题顺序；专题内新增「排序」模式切换至 `AlbumCurateGrid`（3 列带序号徽章 + 长按 160ms 拖拽 + `DragOverlay` 悬浮预览），松手自动持久化并应用于专题展厅；新增 `tests/dnd-curation-and-ux.test.tsx`。
   - **涉及文件**：`src/components/SettingsBackupModal.tsx`、`src/components/ViewfinderStudioModal.tsx`、`src/components/AlbumCurateGrid.tsx`、`src/components/AlbumManagerModal.tsx`、`src/components/GalleryHeader.tsx`、`src/components/GalleryViews.tsx`、`src/components/SpectrumWallView.tsx`、`src/App.tsx`、`src/types/library.ts`、`src/storage/library-repo.ts`、`src/state/use-library-store.ts`、`src/styles/components.css`、`tests/v2-permissions-settings.test.tsx`、`tests/dnd-curation-and-ux.test.tsx`。
 
