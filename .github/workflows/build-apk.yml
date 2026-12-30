@@ -72,7 +72,7 @@ jobs:
             echo "::error::No APK found in release output!"
             exit 1
           fi
-          OUT_APK="流光影集_OPPO_FindX9Pro_v2.1.2.apk"
+          OUT_APK="流光影集_OPPO_FindX9Pro_v2.2.0.apk"
           cp "$RAW_APK" "$OUT_APK"
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name "apksigner" | sort -V | tail -n 1)
           "$APKSIGNER" verify --verbose "$OUT_APK"
@@ -86,19 +86,21 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: lumina-folio-release-apk
-          path: 流光影集_OPPO_FindX9Pro_v2.1.2.apk
+          path: 流光影集_OPPO_FindX9Pro_v2.2.0.apk
           if-no-files-found: error
 
       - name: Publish latest APK to GitHub Release
         if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.1.2
-          name: "流光影集 Lumina Folio v2.1.2 (Motion 物理弹簧液态胶囊与抽屉阻尼交互)"
+          tag_name: v2.2.0
+          name: "流光影集 Lumina Folio v2.2.0 (全新流光钛金图标、Motion 弹簧交互、EXIF 滚轮、全屏设置与策展排序)"
           body: |
-            ### 流光影集 v2.1.2 更新说明
-            - **顶栏与底栏液态玻璃弹簧滑块**：轻量接入 `motion` (`LazyMotion + domMax`)，底部主导航、顶栏「精选展厅 / 影集」分段栏与 3 视图切换器全面升级为 `layoutId` 临界阻尼液态玻璃滑块，深浅双主题高光边缘通透跟手。
-            - **全站弹窗与底部抽屉物理弹簧升级**：入馆菜单、排序菜单、EXIF 完整档案抽屉升级为 `SpringSheet`（支持顶部抓手下拉阻尼关闭且不干扰内部滚动）；设置、影集管理、权限引导、删除确认、OTA 更新与入馆手记弹窗升级为 `SpringModal` 物理弹性进出场。
-            - **严守 120Hz 性能与老馆藏零回归**：动效仅驱动纯 GPU 合成属性（`transform` / `opacity`），零触碰大图看图手势与双槽位环境光，完整保留现有馆藏。
-          files: 流光影集_OPPO_FindX9Pro_v2.1.2.apk
+            ### 流光影集 v2.2.0 更新说明
+            - **全新流光钛金 App 图标与暗房启动页**：采用拉丝香槟钛金几何 L 框与暖金棱镜流光折射主视觉，适配 Android/ColorOS 超椭圆自适应图标防裁切出血与 Android 12+ 冷启动画面。
+            - **Motion 物理弹簧液态交互**：底栏主导航、顶栏分段与 3 视图切换器全面升级为 `layoutId` 临界阻尼液态玻璃滑块；入馆菜单、排序菜单与 EXIF 完整档案支持顶栏抓手下拉阻尼关闭；取景印相保存成功新增翠绿对勾弹簧回弹。
+            - **NumberFlow 相机 EXIF 滚轮表盘**：看图页焦段、光圈、快门分母与 ISO 升级为防抖隔离滚轮表盘（连续快划 120Hz 零卡顿），OTA 进度/网速与各处馆藏统计同步等宽滚动。
+            - **独立全屏设置页 & dnd-kit 策展排序**：设置页升级为与展厅、光影色谱同级的全屏页面；支持影集列表抓手拖拽排序及专题内长按作品编排影展顺序。
+            - **120Hz 首图打开与全局流畅度优化**：根治冷启动展厅点击首张照片的 FLIP 掉帧问题，全面优化图片异步解码与后台任务调度，完整保留全部历史馆藏。
+          files: 流光影集_OPPO_FindX9Pro_v2.2.0.apk
           make_latest: true

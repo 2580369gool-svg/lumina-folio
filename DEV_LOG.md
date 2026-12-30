@@ -36,7 +36,13 @@
 
 ## 变更日志（按日期倒序）
 
-### 2026-12-30（`v2.1.2` 持续迭代：首图点击 120Hz 零掉帧、底栏保活交叉叠化切页与全局流畅度升级）
+### 2026-12-30（`v2.2.0` / `versionCode 12` 正式发版：全新流光钛金图标、首图防掉帧与全套交互精修）
+- **正式递增至 `v2.2.0`（`versionCode 12`）并收口本轮全部体验升级**
+  - **安全移除底栏三页交叉叠化切换**：删除 `TabPageTransition.tsx` 及 `.tab-pane-*` 样式，恢复展厅 / 光影色谱 / 设置的简洁原生切页（完整保留首图展开防掉帧、`PhotoCard3D` 延迟背面 DOM 与异步解码、冷启动后台提色延迟与看图暂停等全部 120Hz 性能优化）。
+  - **全新流光钛金 App 图标与启动页**：集成由 `assets/icon-master.jpeg` 生成的全套拉丝香槟钛金超椭圆自适应图标（`mipmap-*`、`mipmap-anydpi-v26`、`drawable-nodpi/ic_splash_logo.png`、`public/app-icon.png`），`scripts/generate-icons.mjs` 升级为 CI 图标完整性校验门禁。
+  - **版本与发版同步**：统一递增 `package.json`、`android/app/build.gradle`、`app-updater.ts`、`SettingsBackupModal.tsx` 与 `.github/workflows/build-apk.yml` 至 `v2.2.0`（`versionCode 12`）。
+
+### 2026-12-30（`v2.1.2` 持续迭代：首图点击 120Hz 零掉帧与全局流畅度升级）
 - **修复展厅冷启动点击首张照片明显掉帧 + 复刻录屏丝滑底栏切页过渡**（版本号暂维持 `v2.1.2` / `versionCode 11` 待真机验收后决定）
   - **首图展开掉帧根治**：移除 `ImmersiveViewer` FLIP 展开/关闭期间的非合成属性 `border-radius` 逐帧软件重绘，改为纯 GPU `transform`/`opacity`（动画期按需挂载 `will-change` 结束后释放）；将顶底毛玻璃栏浮现延后至 FLIP 尾段（`210ms`）消除中段重渲染抢帧；展开 300ms 期间 `PhotoCard3D` 延迟挂载 3D 背面整套 DOM 并补齐 `decoding="async"` 与 `React.memo`；`App.tsx` 后台 48×48 提色批次延迟 `1.5s` 启动且看图期间自动暂停；`edge-blur-top/bottom` 改为瞬隐避免双层毛玻璃淡出重算。
   - **底栏三页保活交叉叠化切换**：新增 `src/components/TabPageTransition.tsx`，对「展厅」「光影色谱」「设置」三页实行 Keep-Alive 保活（展厅 150+ 照片永不卸载、独立记忆滚动位置、重复点击展厅平滑回顶），切换时离场页冻结原滚动偏移做 180ms 纯 GPU 淡出微缩、进场页同步做 230ms 交叉淡入舒展，落地后清空 `transform` 保住吸顶顶栏与拖拽坐标。

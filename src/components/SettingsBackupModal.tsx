@@ -45,7 +45,7 @@ export const SettingsPageView = memo(function SettingsPageView({
   active,
   snapshot,
   storageStats,
-  currentVersion = '2.1.2',
+  currentVersion = '2.2.0',
   checkingUpdate = false,
   onCheckUpdate,
   onClose,
@@ -120,7 +120,7 @@ export const SettingsPageView = memo(function SettingsPageView({
   const permOk = perms.photos === 'all' && perms.camera;
 
   return (
-    <section className="settings-page-shell" aria-label="设置页面">
+    <section className="settings-page-shell anim-reveal" aria-label="设置页面">
       <div className="spectrum-head">
         <div className="row-between">
           <div className="row" style={{ gap: 7 }}>

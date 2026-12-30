@@ -1,135 +1,75 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import zlib from 'node:zlib';
 
-// Zero-dependency pure Node PNG generator for dark obsidian splash & fallback mipmap icons
-function crc32(buf) {
-  let c = 0xffffffff;
-  for (let i = 0; i < buf.length; i++) {
-    c ^= buf[i];
-    for (let k = 0; k < 8; k++) {
-      c = (c >>> 1) ^ (0xedb88320 & -(c & 1));
-    }
+/**
+ * Icon & Splash Asset Integrity Gate (zero-dependency for CI & local builds).
+ *
+ * All Android Adaptive/Legacy launcher icons, Android 12+ cold splash logo,
+ * legacy splash screens, and Web favicon are pre-rendered at high quality from
+ * `assets/icon-master.jpeg` via:
+ *   python scripts/render-icons-from-master.py
+ *
+ * This script verifies that every required asset is present, valid PNG, and
+ * wired correctly in `mipmap-anydpi-v26/ic_launcher.xml` so CI never clobbers
+ * the master artwork with placeholder graphics.
+ */
+
+const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+function readPngDimensions(filePath) {
+  if (!fs.existsSync(filePath)) {
+    throw new Error(`Missing icon asset: ${filePath}`);
   }
-  return (c ^ 0xffffffff) >>> 0;
+  const buf = fs.readFileSync(filePath);
+  if (buf.length < 24 || !buf.subarray(0, 8).equals(PNG_MAGIC)) {
+    throw new Error(`Invalid PNG header: ${filePath}`);
+  }
+  const width = buf.readUInt32BE(16);
+  const height = buf.readUInt32BE(20);
+  return { width, height };
 }
 
-function pngChunk(type, data) {
-  const typeBuf = Buffer.from(type, 'ascii');
-  const lenBuf = Buffer.alloc(4);
-  lenBuf.writeUInt32BE(data.length, 0);
-  const crcBuf = Buffer.alloc(4);
-  crcBuf.writeUInt32BE(crc32(Buffer.concat([typeBuf, data])), 0);
-  return Buffer.concat([lenBuf, typeBuf, data, crcBuf]);
+function assertPngSize(filePath, expectedW, expectedH) {
+  const { width, height } = readPngDimensions(filePath);
+  if (width !== expectedW || height !== expectedH) {
+    throw new Error(
+      `Unexpected PNG size for ${filePath}: got ${width}x${height}, expected ${expectedW}x${expectedH}`
+    );
+  }
 }
 
-function renderAperturePng(width, height) {
-  const raw = Buffer.alloc((width * 4 + 1) * height);
-  const cx = width / 2;
-  const cy = height / 2;
-  const radius = Math.min(width, height) * 0.28;
-
-  for (let y = 0; y < height; y++) {
-    const rowStart = y * (width * 4 + 1);
-    raw[rowStart] = 0; // filter None
-    for (let x = 0; x < width; x++) {
-      const dx = x - cx;
-      const dy = y - cy;
-      const dist = Math.hypot(dx, dy);
-
-      // Deep obsidian base #06070B
-      let r = 6;
-      let g = 7;
-      let b = 11;
-      const a = 255;
-
-      // Subtle warm golden & sky ambient glow
-      const glow = Math.max(0, 1 - dist / (radius * 2.1));
-      r += Math.round(glow * glow * 34);
-      g += Math.round(glow * glow * 22);
-      b += Math.round(glow * glow * 18);
-
-      // Outer Liquid Glass ring
-      const outerDiff = Math.abs(dist - radius);
-      if (outerDiff < Math.max(1.6, radius * 0.06)) {
-        const t = 1 - outerDiff / Math.max(1.6, radius * 0.06);
-        r = Math.min(255, Math.round(r * (1 - t) + 253 * t));
-        g = Math.min(255, Math.round(g * (1 - t) + 230 * t));
-        b = Math.min(255, Math.round(b * (1 - t) + 168 * t));
-      }
-
-      // Inner Golden Aperture ring
-      const innerR = radius * 0.64;
-      const innerDiff = Math.abs(dist - innerR);
-      if (innerDiff < Math.max(1.8, radius * 0.08)) {
-        const t = 1 - innerDiff / Math.max(1.8, radius * 0.08);
-        r = Math.min(255, Math.round(r * (1 - t) + 245 * t));
-        g = Math.min(255, Math.round(g * (1 - t) + 158 * t));
-        b = Math.min(255, Math.round(b * (1 - t) + 24 * t));
-      }
-
-      // Specular highlight dot
-      const hlDist = Math.hypot(dx + radius * 0.22, dy + radius * 0.22);
-      if (hlDist < radius * 0.14) {
-        const t = 1 - hlDist / (radius * 0.14);
-        r = Math.min(255, Math.round(r + 220 * t));
-        g = Math.min(255, Math.round(g + 225 * t));
-        b = Math.min(255, Math.round(b + 235 * t));
-      }
-
-      const px = rowStart + 1 + x * 4;
-      raw[px] = r;
-      raw[px + 1] = g;
-      raw[px + 2] = b;
-      raw[px + 3] = a;
-    }
-  }
-
-  const ihdr = Buffer.alloc(13);
-  ihdr.writeUInt32BE(width, 0);
-  ihdr.writeUInt32BE(height, 4);
-  ihdr[8] = 8; // 8-bit
-  ihdr[9] = 6; // RGBA
-  ihdr[10] = 0;
-  ihdr[11] = 0;
-  ihdr[12] = 0;
-
-  const idat = zlib.deflateSync(raw, { level: 6 });
-  return Buffer.concat([
-    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
-    pngChunk('IHDR', ihdr),
-    pngChunk('IDAT', idat),
-    pngChunk('IEND', Buffer.alloc(0)),
-  ]);
+const masterPath = path.resolve('assets/icon-master.jpeg');
+if (!fs.existsSync(masterPath)) {
+  throw new Error(`Missing master icon source: ${masterPath}`);
 }
 
 const resRoot = path.resolve('android/app/src/main/res');
 const mipmaps = [
-  ['mipmap-mdpi', 48],
-  ['mipmap-hdpi', 72],
-  ['mipmap-xhdpi', 96],
-  ['mipmap-xxhdpi', 144],
-  ['mipmap-xxxhdpi', 192],
+  ['mipmap-mdpi', 48, 108],
+  ['mipmap-hdpi', 72, 162],
+  ['mipmap-xhdpi', 96, 216],
+  ['mipmap-xxhdpi', 144, 324],
+  ['mipmap-xxxhdpi', 192, 432],
 ];
 
-for (const [dir, size] of mipmaps) {
+for (const [dir, legacyPx, adaptivePx] of mipmaps) {
   const fullDir = path.join(resRoot, dir);
-  if (!fs.existsSync(fullDir)) continue;
-  const png = renderAperturePng(size, size);
-  for (const name of ['ic_launcher.png', 'ic_launcher_round.png', 'ic_launcher_foreground.png']) {
-    fs.writeFileSync(path.join(fullDir, name), png);
+  assertPngSize(path.join(fullDir, 'ic_launcher.png'), legacyPx, legacyPx);
+  assertPngSize(path.join(fullDir, 'ic_launcher_round.png'), legacyPx, legacyPx);
+  assertPngSize(path.join(fullDir, 'ic_launcher_foreground.png'), adaptivePx, adaptivePx);
+}
+
+// Verify Android 12+ SplashScreen icon & Web favicon
+assertPngSize(path.join(resRoot, 'drawable-nodpi/ic_splash_logo.png'), 576, 576);
+assertPngSize(path.resolve('public/app-icon.png'), 512, 512);
+
+// Guard adaptive icon XML wiring against regression back to legacy vector drawable
+for (const xmlName of ['ic_launcher.xml', 'ic_launcher_round.xml']) {
+  const xmlPath = path.join(resRoot, 'mipmap-anydpi-v26', xmlName);
+  const xml = fs.readFileSync(xmlPath, 'utf8');
+  if (!xml.includes('@mipmap/ic_launcher_foreground')) {
+    throw new Error(`${xmlPath} must reference @mipmap/ic_launcher_foreground`);
   }
 }
 
-// Replace blinding white Capacitor default splash screens with darkroom obsidian splash
-const splashPng = renderAperturePng(480, 480);
-for (const entry of fs.readdirSync(resRoot)) {
-  if (entry.startsWith('drawable')) {
-    const sp = path.join(resRoot, entry, 'splash.png');
-    if (fs.existsSync(sp)) {
-      fs.writeFileSync(sp, splashPng);
-    }
-  }
-}
-
-console.log('Generated Dark Obsidian Liquid Glass icons and splash assets.');
+console.log('Verified all Lumina Folio master-rendered launcher, adaptive, splash, and web icons.');

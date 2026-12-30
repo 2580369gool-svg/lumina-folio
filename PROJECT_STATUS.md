@@ -1,8 +1,7 @@
 # 流光影集 (Lumina Folio) 当前状态看板
 
-- **当前版本**：`v2.1.2`（`versionCode 11`）｜**基线提交**：`18e7f5c`（后续迭代暂不递增版本号，待全部完成后统一改版）
-- **仓库地址**：https://github.com/2580369gool-svg/lumina-folio （公开仓库，推送 `main` 自动签名打包）
-- **测试校验**：Vitest `21` 文件 / `79` 项测试通过，`npm run build` & `npx cap sync android` 零报错
+- **当前版本**：`v2.2.0`（`versionCode 12`）｜**仓库地址**：https://github.com/2580369gool-svg/lumina-folio （公开仓库，推送 `main` 自动签名打包）
+- **测试校验**：Vitest `21` 文件 / `79` 项测试通过，`npm run build` & `node scripts/generate-icons.mjs` & `npx cap sync android` 零报错
 - **更新日期**：2026-12-30
 
 ---
@@ -18,7 +17,8 @@
   - **沉浸式查看与 3D 把玩**：单轨零跳动 GPU FLIP 进出（统一 14px 圆角）、1:1 左右切图、3D 正反面把玩与手记排版、实况长按播放（已屏蔽 WebView 默认视频控件，实况/声音按键内嵌底部参数卡）、EXIF 精简卡片（焦段/光圈/快门/ISO）与详情抽屉。
   - **光影色谱（v2.0.2 单主色模式）**：48×48 离屏 Canvas 后台分批提色（`requestIdleCallback` + `localStorage` 缓存），单主色连续彩虹墙，切页/切色系自动置顶。
   - **暗房放映厅 & 取景印相**：4 种居中自适应放映转场（切后台自动暂停）；「取景印相」支持 6 台透明 WebP 机背模板、EXIF 自动匹配与随机切换、4 层 Canvas 2D 实时合成（96×96 离屏柔焦 / 6 艺术纸色 + 照片 5 主色 / 同步裁切机背屏 / 透明机身前景）、缩略图 120Hz 预览与原图按需流式导出至系统相册 `Pictures/LuminaFolio`（导出成功时按钮丝滑切换翠绿对勾弹簧回弹 + 轻震动反馈）。
-  - **独立全屏设置页 & dnd-kit 策展拖拽排序**：设置页取消居中遮罩弹窗，升级为与「展厅」「光影色谱」同级的原生全屏可滚动页面（底栏常驻丝滑切页，系统返回键回到展厅）；接入 `@dnd-kit` 支持专题影集列表拖拽排顺序、以及进入专题后一键开启「策展编排」长按拖拽编排作品展陈顺序（`Album.photoOrder` 向后兼容持久化）。
+  - **全新流光钛金 App 图标与暗房启动页（v2.2.0）**：由 `assets/icon-master.jpeg` 经 `scripts/render-icons-from-master.py` 渲染全套拉丝香槟钛金自适应图标（含 ColorOS 超椭圆出血层）、Android 12+ 冷启动 Logo 与 Web Favicon；`scripts/generate-icons.mjs` 升级为 CI 资产完整性校验门禁。
+  - **独立全屏设置页 & dnd-kit 策展拖拽排序**：设置页取消居中遮罩弹窗，升级为与「展厅」「光影色谱」同级的原生全屏可滚动页面（底栏常驻简洁切页，系统返回键回到展厅）；接入 `@dnd-kit`（`MouseSensor + TouchSensor` + `createPortal` 浮层）支持专题影集列表抓手拖拽排顺序，以及进入专题后一键开启「策展编排」长按拖拽编排作品展陈顺序（`Album.photoOrder` 向后兼容持久化）。
   - **应用内 OTA 更新**：`update-sources.ts` 实测国内高速源池 + 原生并发首包测速选优（校验 `50 4B 03 04` APK 魔数）+ `expectedSize` 进度兜底 + 5 秒 `< 80 KB/s` 低速自动换源 + 实时 MB/网速与取消/浏览器下载兜底。
 
 ---
@@ -30,7 +30,7 @@
 - **足迹地图**（已删除 `FootprintMapView.tsx` 与 `leaflet` 依赖；详情页仅保留只读 WGS-84 经纬度）
 - **大图双指缩放 / 双击缩放 / 滚轮缩放**（点击画面瞬间显隐顶底栏，无双击等待延迟）
 - **首页「器材快筛」**、瀑布流右下角焦段/编号角标、叠化切卡上下幅按钮与冗余提示、相册「加载更多」按钮
-- **已废弃的实验动效**：`startViewTransition`+`clip-path` 主题切换、圆形扩散波纹、全屏顶层呼吸遮罩、带毛玻璃壳层 CSS 颜色过渡、底栏左右切卡叠化残影、光影色谱多色重复归类
+- **已废弃的实验动效**：`startViewTransition`+`clip-path` 主题切换、圆形扩散波纹、全屏顶层呼吸遮罩、带毛玻璃壳层 CSS 颜色过渡、底栏左右切卡叠化残影、底栏三页保活交叉叠化切换（`TabPageTransition`）、光影色谱多色重复归类
 
 ---
 
