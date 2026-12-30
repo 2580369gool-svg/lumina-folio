@@ -114,27 +114,34 @@ describe('Viewfinder Poster Studio (取景印相)', () => {
   it('renders ViewfinderStudioModal with EXIF auto-match, tap-to-hide UI, 90deg portrait grip & large photo picker preview', () => {
     const photo1 = makePhoto('101', 'Nikon Corporation', 'NIKON Z 8');
     const photo2 = { ...makePhoto('102', 'FUJIFILM', 'X-T6'), width: 3000, height: 4000 };
-    const { container } = render(
-      <ViewfinderStudioModal
-        open={true}
-        photos={[photo1, photo2]}
-        initialPhotoId={photo1.id}
-        thumbUrls={{ [photo1.id]: 'blob:thumb-101', [photo2.id]: 'blob:thumb-102' }}
-        palettes={{
-          [photo1.id]: {
-            photoId: photo1.id,
-            swatches: ['#ef4444', '#f59e0b', '#22c55e', '#38bdf8', '#a855f7'],
-            h: 10,
-            s: 70,
-            l: 50,
-            family: 'red',
-          },
-        }}
-        onLoadOriginalUrl={vi.fn(async () => 'blob:orig-101')}
-        onClose={vi.fn()}
-        onNotify={vi.fn()}
-      />
-    );
+    const modalProps = {
+      photos: [photo1, photo2],
+      initialPhotoId: photo1.id,
+      thumbUrls: { [photo1.id]: 'blob:thumb-101', [photo2.id]: 'blob:thumb-102' },
+      palettes: {
+        [photo1.id]: {
+          photoId: photo1.id,
+          swatches: ['#ef4444', '#f59e0b', '#22c55e', '#38bdf8', '#a855f7'] as [
+            string,
+            string,
+            string,
+            string,
+            string,
+          ],
+          h: 10,
+          s: 70,
+          l: 50,
+          family: 'red' as const,
+        },
+      },
+      onLoadOriginalUrl: vi.fn(async () => 'blob:orig-101'),
+      onClose: vi.fn(),
+      onNotify: vi.fn(),
+    };
+
+    // Start closed then open to catch any conditional React Hook ordering violations
+    const { container, rerender } = render(<ViewfinderStudioModal open={false} {...modalProps} />);
+    rerender(<ViewfinderStudioModal open={true} {...modalProps} />);
 
     expect(getScrollLockCount()).toBe(1);
     expect(screen.getByText('Nikon Z8')).toBeTruthy();

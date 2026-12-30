@@ -472,7 +472,30 @@ export function ImmersiveViewer({
     void luminaMediaBridge.cleanupTempViewerCache();
   }, [photo?.id]);
 
-  if (!photo) return null;
+  const displayIdx =
+    optimisticIndex !== null && photos[optimisticIndex] ? optimisticIndex : currentIndex;
+  const displayPhoto = photos[displayIdx] ?? photo;
+
+  // Debounce EXIF dial rolling updates off the critical swipe-commit frame so rapid swipes stay 120Hz.
+  useEffect(() => {
+    const targetId = displayPhoto?.id ?? '';
+    if (!targetId) return;
+    if (IS_TEST_ENV) {
+      setSettledExifId(targetId);
+      return;
+    }
+    const timer = setTimeout(() => {
+      setSettledExifId(targetId);
+    }, 75);
+    return () => clearTimeout(timer);
+  }, [displayPhoto?.id]);
+
+  const exifDialPhoto = useMemo(
+    () => (displayPhoto ? photos.find((p) => p.id === settledExifId) ?? displayPhoto : undefined),
+    [photos, settledExifId, displayPhoto]
+  );
+
+  if (!photo || !displayPhoto || !exifDialPhoto) return null;
 
   const apply3dDom = (rotY: number, rotX: number, animated: boolean) => {
     live3dRef.current = { rotY, rotX };
@@ -770,29 +793,6 @@ export function ImmersiveViewer({
       }
     }
   };
-
-  const displayIdx =
-    optimisticIndex !== null && photos[optimisticIndex] ? optimisticIndex : currentIndex;
-  const displayPhoto = photos[displayIdx] ?? photo;
-
-  // Debounce EXIF dial rolling updates off the critical swipe-commit frame so rapid swipes stay 120Hz.
-  useEffect(() => {
-    const targetId = displayPhoto?.id ?? '';
-    if (!targetId) return;
-    if (IS_TEST_ENV) {
-      setSettledExifId(targetId);
-      return;
-    }
-    const timer = setTimeout(() => {
-      setSettledExifId(targetId);
-    }, 75);
-    return () => clearTimeout(timer);
-  }, [displayPhoto?.id]);
-
-  const exifDialPhoto = useMemo(
-    () => photos.find((p) => p.id === settledExifId) ?? displayPhoto,
-    [photos, settledExifId, displayPhoto]
-  );
 
   const thumbUrl = thumbUrls[photo.id] || '';
   const displayFocalLabel = getPhotoFocalLabel(exifDialPhoto);

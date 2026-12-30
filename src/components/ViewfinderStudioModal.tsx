@@ -277,6 +277,20 @@ export function ViewfinderStudioModal({
   }, [open, posterState, currentDevice, schedulePreviewDraw]);
 
   useEffect(() => {
+    return () => {
+      if (exportSavedTimerRef.current) clearTimeout(exportSavedTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    setExportSaved(false);
+    if (exportSavedTimerRef.current) {
+      clearTimeout(exportSavedTimerRef.current);
+      exportSavedTimerRef.current = null;
+    }
+  }, [selectedPhotoId, open]);
+
+  useEffect(() => {
     if (open) return;
     if (rafDrawRef.current !== null) {
       cancelAnimationFrame(rafDrawRef.current);
@@ -424,20 +438,6 @@ export function ViewfinderStudioModal({
       setPosterState((prev) => ({ ...prev, deviceOrientation: 'landscape' }));
     }
   };
-
-  useEffect(() => {
-    return () => {
-      if (exportSavedTimerRef.current) clearTimeout(exportSavedTimerRef.current);
-    };
-  }, []);
-
-  useEffect(() => {
-    setExportSaved(false);
-    if (exportSavedTimerRef.current) {
-      clearTimeout(exportSavedTimerRef.current);
-      exportSavedTimerRef.current = null;
-    }
-  }, [selectedPhotoId, open]);
 
   const handleExportHdJpeg = async () => {
     if (exporting || !currentPhoto) return;
