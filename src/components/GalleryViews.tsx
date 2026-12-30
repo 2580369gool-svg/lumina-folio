@@ -13,6 +13,7 @@ import { triggerLightHaptic } from '../media/haptics';
 import { isInColorOsEdgeGuard, type HeroOriginRect } from '../state/viewer-gesture-machine';
 import { sanitizeImportedTitle } from '../storage/library-repo';
 import type { Album, GalleryViewMode, PhotoItem } from '../types/library';
+import { AlbumCurateGrid } from './AlbumCurateGrid';
 import type { TopTab } from './GalleryHeader';
 
 /**
@@ -56,6 +57,9 @@ interface GalleryViewsProps {
   onClearSamples: () => void;
   onSelectAlbum: (albumId: string) => void;
   onOpenAlbumManager: () => void;
+  curatingAlbumName?: string | null;
+  onReorderCuratedPhotos?: (orderedPhotoIds: string[]) => void;
+  onExitCurate?: () => void;
 }
 
 function extractRect(el: HTMLElement | null): HeroOriginRect | undefined {
@@ -81,6 +85,9 @@ export const GalleryViews = memo(function GalleryViews({
   onClearSamples,
   onSelectAlbum,
   onOpenAlbumManager,
+  curatingAlbumName,
+  onReorderCuratedPhotos,
+  onExitCurate,
 }: GalleryViewsProps) {
   const [deckIndex, setDeckIndex] = useState(0);
   const deckDragXRef = useRef(0);
@@ -104,6 +111,18 @@ export const GalleryViews = memo(function GalleryViews({
   };
 
   const [leftCol, rightCol] = useMemo(() => distributeMasonryColumns(photos), [photos]);
+
+  if (activeTab === 'gallery' && curatingAlbumName && onReorderCuratedPhotos && onExitCurate && photos.length > 0) {
+    return (
+      <AlbumCurateGrid
+        albumName={curatingAlbumName}
+        photos={photos}
+        thumbUrls={thumbUrls}
+        onReorder={onReorderCuratedPhotos}
+        onDone={onExitCurate}
+      />
+    );
+  }
 
   // Albums Tab View
   if (activeTab === 'albums') {

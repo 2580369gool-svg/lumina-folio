@@ -10,7 +10,7 @@ import { GalleryViews } from './components/GalleryViews';
 import { ImmersiveViewer } from './components/ImmersiveViewer';
 import { ImportRitualOverlay } from './components/ImportRitualOverlay';
 import { ImportActionSheet, PermissionGuideModal } from './components/PermissionGuideModal';
-import { SettingsBackupModal } from './components/SettingsBackupModal';
+import { SettingsPageView } from './components/SettingsBackupModal';
 import { SpectrumWallView } from './components/SpectrumWallView';
 import { ViewfinderStudioModal } from './components/ViewfinderStudioModal';
 import type { buildPreviewAndPalette } from './media/exif-palette';
@@ -68,6 +68,7 @@ export function App({ fsOverride, previewOverride }: AppProps) {
     scope: 'photos',
   });
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [curatingAlbum, setCuratingAlbum] = useState(false);
   const [effectiveTheme, setEffectiveTheme] = useState<'dark' | 'light'>('dark');
   const [chromeHidden, setChromeHidden] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
@@ -185,7 +186,13 @@ export function App({ fsOverride, previewOverride }: AppProps) {
     if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
       window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
     }
-  }, [activeTab, spectrumOpen]);
+  }, [activeTab, spectrumOpen, settingsOpen]);
+
+  useEffect(() => {
+    if (!store.filter.albumId || activeTab !== 'gallery') {
+      setCuratingAlbum(false);
+    }
+  }, [store.filter.albumId, activeTab]);
 
   const handleSwitchTheme = (nextMode: ThemeMode) => {
     runThemeSwitch(
@@ -485,7 +492,34 @@ export function App({ fsOverride, previewOverride }: AppProps) {
 
   const handleDockOpenSettings = useCallback(() => {
     setSettingsOpen(true);
+    setSpectrumOpen(false);
+    setViewfinderOpen(false);
+    setChromeHidden(false);
   }, []);
+
+  const handleToggleCurateAlbum = useCallback(() => {
+    setCuratingAlbum((prev) => !prev);
+  }, []);
+
+  const handleExitCurate = useCallback(() => {
+    setCuratingAlbum(false);
+  }, []);
+
+  const activeCuratingAlbum = useMemo(
+    () =>
+      curatingAlbum && store.filter.albumId
+        ? store.snapshot.albums.find((a) => a.id === store.filter.albumId) ?? null
+        : null,
+    [curatingAlbum, store.filter.albumId, store.snapshot.albums]
+  );
+
+  const handleReorderCuratedPhotos = useCallback(
+    (orderedPhotoIds: string[]) => {
+      if (!store.filter.albumId) return;
+      void store.reorderAlbumPhotos(store.filter.albumId, orderedPhotoIds);
+    },
+    [store.filter.albumId, store.reorderAlbumPhotos]
+  );
 
   const activeViewerIndex = useMemo(
     () => (viewerPhotoId ? store.visiblePhotos.findIndex((p) => p.id === viewerPhotoId) : -1),
@@ -554,7 +588,7 @@ export function App({ fsOverride, previewOverride }: AppProps) {
       )}
 
       <main className="app-shell">
-        {!spectrumOpen && (
+        {!spectrumOpen && !settingsOpen && (
           <GalleryHeader
             settings={store.snapshot.settings}
             effectiveTheme={effectiveTheme}
@@ -568,13 +602,16 @@ export function App({ fsOverride, previewOverride }: AppProps) {
             onFilterChange={store.setFilter}
             facets={store.facets}
             albums={store.snapshot.albums}
+            curatingAlbum={curatingAlbum}
+            canCurateAlbum={Boolean(store.filter.albumId && store.visiblePhotos.length > 1)}
+            onToggleCurateAlbum={handleToggleCurateAlbum}
             onStartSlideshow={handleStartSlideshow}
             onOpenAlbumManager={handleOpenAlbumManager}
             onToggleTheme={handleToggleThemeQuick}
           />
         )}
 
-        {store.ready && spectrumOpen && (
+        {store.ready && spectrumOpen && !settingsOpen && (
           <SpectrumWallView
             photos={store.snapshot.photos}
             thumbUrls={store.thumbUrls}
@@ -582,10 +619,26 @@ export function App({ fsOverride, previewOverride }: AppProps) {
             selectedFamily={spectrumFamily}
             onSelectFamily={setSpectrumFamily}
             onSelectPhoto={openPhotoInViewer}
+            onBack={() => setSpectrumOpen(false)}
           />
         )}
 
-        {store.ready && !spectrumOpen && (
+        {store.ready && settingsOpen && (
+          <SettingsPageView
+            open={settingsOpen}
+            snapshot={store.snapshot}
+            storageStats={store.storageStats}
+            currentVersion={appVersion}
+            checkingUpdate={checkingUpdate}
+            onCheckUpdate={() => void handleManualCheckUpdate()}
+            onClose={() => setSettingsOpen(false)}
+            onUpdateSettings={store.updateSettings}
+            onSwitchTheme={handleSwitchTheme}
+            onNotify={showNotice}
+          />
+        )}
+
+        {store.ready && !spectrumOpen && !settingsOpen && (
           <GalleryViews
             activeTab={activeTab}
             allPhotosCount={store.snapshot.photos.length}
@@ -602,6 +655,9 @@ export function App({ fsOverride, previewOverride }: AppProps) {
             onClearSamples={handleGalleryClearSamples}
             onSelectAlbum={handleGallerySelectAlbum}
             onOpenAlbumManager={handleOpenAlbumManager}
+            curatingAlbumName={activeCuratingAlbum?.name ?? null}
+            onReorderCuratedPhotos={handleReorderCuratedPhotos}
+            onExitCurate={handleExitCurate}
           />
         )}
       </main>
@@ -764,24 +820,13 @@ export function App({ fsOverride, previewOverride }: AppProps) {
         onClose={() => setAlbumModalOpen(false)}
         onCreateAlbum={store.createAlbum}
         onDeleteAlbum={store.removeAlbum}
+        onReorderAlbums={store.reorderAlbums}
         onSelectAlbum={(albumId) => {
           store.setFilter({ ...store.filter, albumId });
           setActiveTab('gallery');
+          setSpectrumOpen(false);
+          setSettingsOpen(false);
         }}
-      />
-
-      {/* Settings, Permissions, Theme/Haptics & Storage Stats */}
-      <SettingsBackupModal
-        open={settingsOpen}
-        snapshot={store.snapshot}
-        storageStats={store.storageStats}
-        currentVersion={appVersion}
-        checkingUpdate={checkingUpdate}
-        onCheckUpdate={() => void handleManualCheckUpdate()}
-        onClose={() => setSettingsOpen(false)}
-        onUpdateSettings={store.updateSettings}
-        onSwitchTheme={handleSwitchTheme}
-        onNotify={showNotice}
       />
 
       {/* In-App Liquid Glass Update Dialog */}

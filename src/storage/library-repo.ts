@@ -513,6 +513,9 @@ export class LibraryRepository {
     }
 
     for (const alb of snap.albums) {
+      if (alb.photoOrder?.includes(photoId)) {
+        alb.photoOrder = alb.photoOrder.filter((id) => id !== photoId);
+      }
       if (alb.coverPhotoId === photoId) {
         const nextCover = snap.photos.find((p) => p.albumIds.includes(alb.id));
         alb.coverPhotoId = nextCover?.id;
@@ -571,6 +574,39 @@ export class LibraryRepository {
       }
     }
     await this.persist(snap);
+  }
+
+  async reorderAlbums(orderedAlbumIds: string[]): Promise<Album[]> {
+    const snap = await this.loadSnapshot();
+    const map = new Map(snap.albums.map((a) => [a.id, a]));
+    const next: Album[] = [];
+    for (const id of orderedAlbumIds) {
+      const found = map.get(id);
+      if (found) {
+        next.push(found);
+        map.delete(id);
+      }
+    }
+    for (const remaining of map.values()) {
+      next.push(remaining);
+    }
+    snap.albums = next.map((alb, idx) => ({ ...alb, order: idx }));
+    await this.persist(snap);
+    return structuredClone(snap.albums);
+  }
+
+  async reorderAlbumPhotos(albumId: string, orderedPhotoIds: string[]): Promise<Album> {
+    const snap = await this.loadSnapshot();
+    const album = snap.albums.find((a) => a.id === albumId);
+    if (!album) throw new Error(`Album not found: ${albumId}`);
+    const seen = new Set<string>();
+    album.photoOrder = orderedPhotoIds.filter((id) => {
+      if (seen.has(id)) return false;
+      seen.add(id);
+      return true;
+    });
+    await this.persist(snap);
+    return structuredClone(album);
   }
 
   async saveSettings(patch: Partial<AppSettings>): Promise<AppSettings> {
@@ -751,7 +787,12 @@ export function aggregateFacets(photos: PhotoItem[]): {
   };
 }
 
-export function queryPhotos(photos: PhotoItem[], filter: GalleryFilter, defaultSort: PhotoSortBy = 'importedDesc'): PhotoItem[] {
+export function queryPhotos(
+  photos: PhotoItem[],
+  filter: GalleryFilter,
+  defaultSort: PhotoSortBy = 'importedDesc',
+  albums?: Album[]
+): PhotoItem[] {
   const q = filter.searchQuery?.trim().toLowerCase();
   const filtered = photos.filter((p) => {
     if (filter.albumId && !p.albumIds.includes(filter.albumId)) return false;
@@ -777,5 +818,22 @@ export function queryPhotos(photos: PhotoItem[], filter: GalleryFilter, defaultS
     }
     return true;
   });
-  return sortPhotos(filtered, filter.sortBy ?? defaultSort);
+
+  const sorted = sortPhotos(filtered, filter.sortBy ?? defaultSort);
+  if (filter.albumId && !filter.sortBy && albums) {
+    const activeAlbum = albums.find((a) => a.id === filter.albumId);
+    const order = activeAlbum?.photoOrder;
+    if (order && order.length > 0) {
+      const rank = new Map(order.map((id, idx) => [id, idx]));
+      return [...sorted].sort((a, b) => {
+        const ra = rank.get(a.id);
+        const rb = rank.get(b.id);
+        if (ra !== undefined && rb !== undefined) return ra - rb;
+        if (ra !== undefined) return -1;
+        if (rb !== undefined) return 1;
+        return 0;
+      });
+    }
+  }
+  return sorted;
 }

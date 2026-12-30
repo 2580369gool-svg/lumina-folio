@@ -36,6 +36,13 @@
 
 ## 变更日志（按日期倒序）
 
+### 2026-12-30（`v2.1.2` 持续迭代：全屏设置页、取景印相保存对勾回弹与 dnd-kit 策展拖拽排序）
+- **三大体验升级（版本号仍暂维持 `v2.1.2` / `versionCode 11` 待全量完成后统一升级）**
+  - **设置页全屏化**：移除 `SettingsBackupModal` 的 `SpringModal` 遮罩与滚动锁，重构为与「展厅」「光影色谱」同级的全屏页面 `SettingsPageView`（保留 `SettingsBackupModal` 导出别名兼容），`FloatingDock` 底部常驻切换，支持返回键回展厅。
+  - **取景印相保存对勾回弹**：`ViewfinderStudioModal` 导出按钮升级为 `AnimatePresence` + `m.button` 弹簧微交互，导出成功瞬间触发翠绿高光态与对勾旋转回弹 + 双拍震动，2.2s 后柔和恢复。
+  - **dnd-kit 策展拖拽排序**：安装 `@dnd-kit/core` / `@dnd-kit/sortable` / `@dnd-kit/utilities`；`Album` 新增向后兼容字段 `photoOrder?: string[]`；`AlbumManagerModal` 支持抓手/长按拖拽调整专题顺序；专题内新增「排序」模式切换至 `AlbumCurateGrid`（3 列带序号徽章 + 长按 160ms 拖拽 + `DragOverlay` 悬浮预览），松手自动持久化并应用于专题展厅；新增 `tests/dnd-curation-and-ux.test.tsx`。
+  - **涉及文件**：`src/components/SettingsBackupModal.tsx`、`src/components/ViewfinderStudioModal.tsx`、`src/components/AlbumCurateGrid.tsx`、`src/components/AlbumManagerModal.tsx`、`src/components/GalleryHeader.tsx`、`src/components/GalleryViews.tsx`、`src/components/SpectrumWallView.tsx`、`src/App.tsx`、`src/types/library.ts`、`src/storage/library-repo.ts`、`src/state/use-library-store.ts`、`src/styles/components.css`、`tests/v2-permissions-settings.test.tsx`、`tests/dnd-curation-and-ux.test.tsx`。
+
 ### 2026-12-30（`v2.1.2` 持续迭代：NumberFlow 摄影 EXIF 滚轮表盘与等宽数字动画）
 - **修复大图切图时 NumberFlow 与 Motion 叠加导致的 120Hz 掉帧卡顿**
   - **根因**：1）`ImmersiveViewer` 底部 `.exif-plaque-compact.lg-surface` 带 `backdrop-filter: blur(18px)`，内部叠加 `<NumberFlowGroup>` 同步 `getBoundingClientRect()` 强制回流 + `willChange` 在 Shadow DOM 爆出十余个独立合成层，恰逢切图关键帧与环境光过渡引发毛玻璃逐帧重栅格化；2）切图调用 `setViewerPhotoId` 触发 `App` 重渲染，未 `memo` 化的 `FloatingDock` / `GalleryHeader` 携带 `motion` `layoutId` 跟着重复投影快照。

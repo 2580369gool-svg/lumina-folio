@@ -61,6 +61,9 @@ interface GalleryHeaderProps {
     locatedCount?: number;
   };
   albums: Album[];
+  curatingAlbum?: boolean;
+  canCurateAlbum?: boolean;
+  onToggleCurateAlbum?: () => void;
   onStartSlideshow: () => void;
   onOpenAlbumManager: () => void;
   onToggleTheme?: () => void;
@@ -79,6 +82,9 @@ export const GalleryHeader = memo(function GalleryHeader({
   onFilterChange,
   facets,
   albums,
+  curatingAlbum = false,
+  canCurateAlbum = false,
+  onToggleCurateAlbum,
   onStartSlideshow,
   onOpenAlbumManager,
   onToggleTheme,
@@ -250,7 +256,20 @@ export const GalleryHeader = memo(function GalleryHeader({
             <span style={{ color: 'var(--text-muted)' }}>专题：</span>
             <strong style={{ color: 'var(--accent-gold)' }}>{activeAlbum.name}</strong>
           </div>
-          <div className="row" style={{ flexShrink: 0 }}>
+          <div className="row" style={{ flexShrink: 0, gap: 5 }}>
+            {canCurateAlbum && onToggleCurateAlbum && (
+              <button
+                type="button"
+                className={`lg-pill ${curatingAlbum ? 'lg-pill-gold' : ''}`}
+                style={{ padding: '4px 9px', fontSize: '0.71rem' }}
+                onClick={() => {
+                  void triggerLightHaptic();
+                  onToggleCurateAlbum();
+                }}
+              >
+                <ArrowUpDown size={11} /> {curatingAlbum ? '完成排序' : '排序'}
+              </button>
+            )}
             <button type="button" className="lg-pill" style={{ padding: '4px 9px', fontSize: '0.71rem' }} onClick={onOpenAlbumManager}>
               管理影集
             </button>

@@ -28,11 +28,11 @@ describe('v2 Native Permissions, Haptics & Theme Settings', () => {
     expect(mainAct).toContain('registerPlugin(LuminaMediaPlugin.class)');
   });
 
-  it('renders Permission Center, 4-level Haptics selector, and 3-way Theme switcher in SettingsBackupModal and locks background scroll', async () => {
+  it('renders Permission Center, 4-level Haptics selector, and 3-way Theme switcher in SettingsPageView as a scrollable top-level page', async () => {
     const snap = createEmptyLibrarySnapshot();
     const onUpdateSettings = vi.fn(async (patch) => ({ ...snap.settings, ...patch }));
 
-    render(
+    const { container } = render(
       <SettingsBackupModal
         open={true}
         snapshot={snap}
@@ -49,7 +49,9 @@ describe('v2 Native Permissions, Haptics & Theme Settings', () => {
       />
     );
 
-    expect(document.documentElement.style.overflow).toBe('hidden');
+    expect(container.querySelector('.modal-overlay')).toBeNull();
+    expect(screen.getByLabelText('设置页面')).toBeTruthy();
+    expect(document.documentElement.style.overflow).toBe('');
     expect(await screen.findByText(/相册与相机权限/)).toBeTruthy();
 
     fireEvent.click(screen.getByText('晨雾冰晶'));

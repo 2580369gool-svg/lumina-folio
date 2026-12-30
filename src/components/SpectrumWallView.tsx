@@ -8,6 +8,7 @@ import {
   type ColorFamily,
   type PhotoPaletteEntry,
 } from '../media/palette-extractor';
+import { useBackHandler } from '../state/back-stack';
 import type { HeroOriginRect } from '../state/viewer-gesture-machine';
 import { sanitizeImportedTitle } from '../storage/library-repo';
 import type { PhotoItem } from '../types/library';
@@ -20,6 +21,7 @@ interface SpectrumWallViewProps {
   selectedFamily: ColorFamily;
   onSelectFamily: (family: ColorFamily) => void;
   onSelectPhoto: (photo: PhotoItem, originRect?: HeroOriginRect) => void;
+  onBack?: () => void;
 }
 
 function extractRect(el: HTMLElement | null): HeroOriginRect | undefined {
@@ -36,7 +38,9 @@ export const SpectrumWallView = memo(function SpectrumWallView({
   selectedFamily,
   onSelectFamily,
   onSelectPhoto,
+  onBack,
 }: SpectrumWallViewProps) {
+  useBackHandler(Boolean(onBack), () => onBack?.());
   const familyCounts = useMemo(() => {
     const counts: Record<ColorFamily, number> = {
       all: photos.length,

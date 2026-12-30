@@ -16,6 +16,7 @@ import {
 } from '../storage/library-repo';
 import { getDefaultFsAdapter, type FsAdapter } from '../storage/platform-fs';
 import type {
+  Album,
   AppSettings,
   BackSideNote,
   GalleryFilter,
@@ -370,6 +371,41 @@ export function useLibraryStore(
     [repo]
   );
 
+  const reorderAlbums = useCallback(
+    async (orderedAlbumIds: string[]) => {
+      setSnapshot((prev) => {
+        const map = new Map(prev.albums.map((a) => [a.id, a]));
+        const nextAlbums = orderedAlbumIds
+          .map((id) => map.get(id))
+          .filter((a): a is Album => Boolean(a));
+        for (const alb of prev.albums) {
+          if (!orderedAlbumIds.includes(alb.id)) nextAlbums.push(alb);
+        }
+        return {
+          ...prev,
+          albums: nextAlbums.map((a, idx) => ({ ...a, order: idx })),
+        };
+      });
+      await repo.reorderAlbums(orderedAlbumIds);
+    },
+    [repo]
+  );
+
+  const reorderAlbumPhotos = useCallback(
+    async (albumId: string, orderedPhotoIds: string[]) => {
+      setSnapshot((prev) => ({
+        ...prev,
+        albums: prev.albums.map((a) =>
+          a.id === albumId ? { ...a, photoOrder: [...orderedPhotoIds] } : a
+        ),
+      }));
+      // Reset explicit sortBy so the user's curated album order takes effect immediately
+      setFilter((prev) => (prev.albumId === albumId && prev.sortBy ? { ...prev, sortBy: undefined } : prev));
+      await repo.reorderAlbumPhotos(albumId, orderedPhotoIds);
+    },
+    [repo]
+  );
+
   const updateSettings = useCallback(
     async (patch: Partial<AppSettings>) => {
       const updated = await repo.saveSettings(patch);
@@ -483,8 +519,8 @@ export function useLibraryStore(
   );
 
   const visiblePhotos = useMemo(
-    () => queryPhotos(snapshot.photos, filter, snapshot.settings.defaultSortBy),
-    [snapshot.photos, filter, snapshot.settings.defaultSortBy]
+    () => queryPhotos(snapshot.photos, filter, snapshot.settings.defaultSortBy, snapshot.albums),
+    [snapshot.photos, filter, snapshot.settings.defaultSortBy, snapshot.albums]
   );
   const facets = useMemo(() => aggregateFacets(snapshot.photos), [snapshot.photos]);
 
@@ -518,6 +554,8 @@ export function useLibraryStore(
     removePhoto,
     createAlbum,
     removeAlbum,
+    reorderAlbums,
+    reorderAlbumPhotos,
     updateSettings,
     loadOriginalUrl,
     loadLiveVideoUrl,

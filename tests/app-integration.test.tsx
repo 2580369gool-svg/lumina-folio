@@ -46,11 +46,11 @@ describe('Lumina Folio App Integration Flow', () => {
     expect(snap.photos[0].backNote.content).toBe('冷噶错日照金山微光');
     expect(Array.from(await fs.readBinary(snap.photos[0].originalPath))).toEqual([11, 22, 33, 44, 55]);
 
-    // Turn off auto-popup in Settings, then import a second photo and verify no feeling modal opens
+    // Turn off auto-popup in top-level Settings page, return to Gallery via dock, then import a second photo
     fireEvent.click(screen.getByText('设置'));
     const toggleBtn = await screen.findByLabelText('自动弹出拍摄感受弹窗开关');
     fireEvent.click(toggleBtn);
-    fireEvent.click(screen.getByLabelText('关闭'));
+    fireEvent.click(screen.getByRole('button', { name: '展厅' }));
 
     const secondFile = new File([new Uint8Array([88, 99])], 'night_rain.jpg', { type: 'image/jpeg' });
     fireEvent.change(fileInput, { target: { files: [secondFile] } });

@@ -14,6 +14,7 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
+import { AnimatePresence, m } from 'motion/react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CAMERA_DEVICES,
@@ -21,7 +22,7 @@ import {
   matchCameraDeviceByExif,
   pickRandomCameraDevice,
 } from '../data/camera-devices';
-import { triggerLightHaptic } from '../media/haptics';
+import { triggerFlipSnapHaptic, triggerLightHaptic } from '../media/haptics';
 import {
   buildFallbackPaletteEntry,
   type PhotoPaletteEntry,
@@ -79,6 +80,8 @@ export function ViewfinderStudioModal({
   const [photoPickerOpen, setPhotoPickerOpen] = useState(false);
   const [pickerPreviewId, setPickerPreviewId] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
+  const [exportSaved, setExportSaved] = useState(false);
+  const exportSavedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const loadedPhotoImgRef = useRef<HTMLImageElement | null>(null);
@@ -422,9 +425,28 @@ export function ViewfinderStudioModal({
     }
   };
 
+  useEffect(() => {
+    return () => {
+      if (exportSavedTimerRef.current) clearTimeout(exportSavedTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    setExportSaved(false);
+    if (exportSavedTimerRef.current) {
+      clearTimeout(exportSavedTimerRef.current);
+      exportSavedTimerRef.current = null;
+    }
+  }, [selectedPhotoId, open]);
+
   const handleExportHdJpeg = async () => {
     if (exporting || !currentPhoto) return;
     setExporting(true);
+    setExportSaved(false);
+    if (exportSavedTimerRef.current) {
+      clearTimeout(exportSavedTimerRef.current);
+      exportSavedTimerRef.current = null;
+    }
     void triggerLightHaptic();
 
     let resolvedOriginalUrl = '';
@@ -459,6 +481,13 @@ export function ViewfinderStudioModal({
       const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
       const fileName = `LuminaFolio_${currentDevice.id}_${stamp}.jpg`;
       await luminaMediaBridge.savePosterToGallery(fileName, blob);
+
+      setExportSaved(true);
+      void triggerFlipSnapHaptic();
+      exportSavedTimerRef.current = setTimeout(() => {
+        setExportSaved(false);
+        exportSavedTimerRef.current = null;
+      }, 2200);
 
       onNotify(
         usedThumbFallback
@@ -568,24 +597,55 @@ export function ViewfinderStudioModal({
           )}
         </div>
 
-        <button
+        <m.button
           type="button"
-          className="btn-primary vf-export-btn"
+          className={`btn-primary vf-export-btn ${exportSaved ? 'is-saved' : ''}`}
           disabled={exporting}
+          animate={exportSaved ? { scale: [1, 1.07, 0.98, 1] } : { scale: 1 }}
+          whileTap={exporting ? undefined : { scale: 0.94 }}
+          transition={{ type: 'spring', stiffness: 460, damping: 28 }}
           onClick={() => void handleExportHdJpeg()}
         >
-          {exporting ? (
-            <>
-              <span className="busy-ring" />
-              <span>导出中</span>
-            </>
-          ) : (
-            <>
-              <Download size={14} />
-              <span>导出</span>
-            </>
-          )}
-        </button>
+          <AnimatePresence mode="wait" initial={false}>
+            {exporting ? (
+              <m.span
+                key="exporting"
+                className="vf-export-state"
+                initial={{ opacity: 0, scale: 0.8 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.8 }}
+                transition={{ duration: 0.14 }}
+              >
+                <span className="busy-ring" />
+                <span>导出中</span>
+              </m.span>
+            ) : exportSaved ? (
+              <m.span
+                key="saved"
+                className="vf-export-state"
+                initial={{ opacity: 0, scale: 0.4, rotate: -32 }}
+                animate={{ opacity: 1, scale: 1, rotate: 0 }}
+                exit={{ opacity: 0, scale: 0.75 }}
+                transition={{ type: 'spring', stiffness: 520, damping: 22, mass: 0.8 }}
+              >
+                <Check size={15} strokeWidth={3} />
+                <span>已保存</span>
+              </m.span>
+            ) : (
+              <m.span
+                key="idle"
+                className="vf-export-state"
+                initial={{ opacity: 0, scale: 0.82 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.82 }}
+                transition={{ duration: 0.15 }}
+              >
+                <Download size={14} />
+                <span>导出</span>
+              </m.span>
+            )}
+          </AnimatePresence>
+        </m.button>
       </header>
 
       {/* ==================== COMPACT ONE-HANDED CONTROL DECK ==================== */}

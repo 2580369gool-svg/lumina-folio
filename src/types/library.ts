@@ -105,6 +105,8 @@ export interface Album {
   coverPhotoId?: string;
   createdAt: number;
   order: number;
+  /** Optional curated display order of photo IDs inside this album (dnd-kit curation). */
+  photoOrder?: string[];
 }
 
 export interface WatermarkPreset {
