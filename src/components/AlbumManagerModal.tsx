@@ -1,5 +1,6 @@
 import { FolderPlus, Trash2, X } from 'lucide-react';
 import { useState } from 'react';
+import { SpringModal } from '../motion/spring';
 import { useBackHandler } from '../state/back-stack';
 import { useScrollLock } from '../state/scroll-lock';
 import type { Album, PhotoItem } from '../types/library';
@@ -29,8 +30,6 @@ export function AlbumManagerModal({
   useBackHandler(open, onClose);
   useScrollLock(open);
 
-  if (!open) return null;
-
   const handleCreate = async () => {
     if (!name.trim()) return;
     await onCreateAlbum(name.trim(), desc.trim());
@@ -39,9 +38,8 @@ export function AlbumManagerModal({
   };
 
   return (
-    <div className="modal-overlay" onClick={onClose}>
-      <div className="modal-card lg-sheet anim-modal" onClick={(e) => e.stopPropagation()}>
-        <div className="sheet-title">
+    <SpringModal open={open} onClose={onClose} ariaLabel="专题影集策展管理">
+      <div className="sheet-title">
           <span>专题影集策展管理</span>
           <button type="button" aria-label="关闭" className="lg-pill icon-btn" onClick={onClose}>
             <X size={16} />
@@ -110,7 +108,6 @@ export function AlbumManagerModal({
             })}
           </div>
         )}
-      </div>
-    </div>
+    </SpringModal>
   );
 }

@@ -16,7 +16,9 @@ import {
   X,
 } from 'lucide-react';
 import { useState } from 'react';
+import { m } from 'motion/react';
 import { triggerLightHaptic } from '../media/haptics';
+import { SPRING_CAPSULE, SpringSheet } from '../motion/spring';
 import { useBackHandler } from '../state/back-stack';
 import { useScrollLock } from '../state/scroll-lock';
 import type {
@@ -151,39 +153,37 @@ export function GalleryHeader({
         </div>
 
         <div className="view-switch lg-surface" role="group" aria-label="展厅视图切换">
-          <button
-            type="button"
-            className={viewMode === 'masonry' ? 'active' : ''}
-            title="原比例瀑布流"
-            onClick={() => {
-              void triggerLightHaptic();
-              onViewModeChange('masonry');
-            }}
-          >
-            <LayoutGrid size={15} />
-          </button>
-          <button
-            type="button"
-            className={viewMode === 'deck3d' ? 'active' : ''}
-            title="3D 堆叠画册流"
-            onClick={() => {
-              void triggerLightHaptic();
-              onViewModeChange('deck3d');
-            }}
-          >
-            <Layers size={15} />
-          </button>
-          <button
-            type="button"
-            className={viewMode === 'contactSheet' ? 'active' : ''}
-            title="暗房接触底片表"
-            onClick={() => {
-              void triggerLightHaptic();
-              onViewModeChange('contactSheet');
-            }}
-          >
-            <Grid3X3 size={15} />
-          </button>
+          {(
+            [
+              ['masonry', '原比例瀑布流', <LayoutGrid size={15} />],
+              ['deck3d', '3D 堆叠画册流', <Layers size={15} />],
+              ['contactSheet', '暗房接触底片表', <Grid3X3 size={15} />],
+            ] as const
+          ).map(([mode, title, icon]) => {
+            const isActive = viewMode === mode;
+            return (
+              <button
+                key={mode}
+                type="button"
+                className={isActive ? 'active' : ''}
+                title={title}
+                onClick={() => {
+                  void triggerLightHaptic();
+                  onViewModeChange(mode);
+                }}
+              >
+                {isActive && (
+                  <m.span
+                    layoutId="header-view-mode-pill"
+                    className="view-switch-active-pill"
+                    aria-hidden="true"
+                    transition={SPRING_CAPSULE}
+                  />
+                )}
+                <span className="pill-content">{icon}</span>
+              </button>
+            );
+          })}
         </div>
       </div>
 
@@ -197,8 +197,18 @@ export function GalleryHeader({
             onTabChange('gallery');
           }}
         >
-          <Sparkles size={12} />
-          <span>精选展厅</span>
+          {activeTab === 'gallery' && (
+            <m.span
+              layoutId="header-top-tab-pill"
+              className="segmented-active-pill"
+              aria-hidden="true"
+              transition={SPRING_CAPSULE}
+            />
+          )}
+          <span className="pill-content">
+            <Sparkles size={12} />
+            <span>精选展厅</span>
+          </span>
         </button>
         <button
           type="button"
@@ -208,8 +218,18 @@ export function GalleryHeader({
             onTabChange('albums');
           }}
         >
-          <FolderHeart size={12} />
-          <span>影集{albums.length > 0 ? `(${albums.length})` : ''}</span>
+          {activeTab === 'albums' && (
+            <m.span
+              layoutId="header-top-tab-pill"
+              className="segmented-active-pill"
+              aria-hidden="true"
+              transition={SPRING_CAPSULE}
+            />
+          )}
+          <span className="pill-content">
+            <FolderHeart size={12} />
+            <span>影集{albums.length > 0 ? `(${albums.length})` : ''}</span>
+          </span>
         </button>
       </div>
 
@@ -307,63 +327,57 @@ export function GalleryHeader({
       )}
     </header>
 
-    {sortSheetOpen && (
-      <div
-        className="sheet-overlay"
-        role="dialog"
-        aria-modal="true"
-        aria-label="选择照片排序方式"
-        onClick={() => setSortSheetOpen(false)}
-      >
-        <div className="sheet-panel lg-sheet" onClick={(e) => e.stopPropagation()}>
-          <div className="sheet-grabber" />
-          <div className="sheet-title">
-            <span className="row" style={{ gap: 6 }}>
-              <ArrowUpDown size={15} color="var(--accent-gold)" />
-              <span>作品排序方式</span>
-            </span>
-            <button
-              type="button"
-              aria-label="关闭排序菜单"
-              className="lg-pill icon-btn"
-              onClick={() => setSortSheetOpen(false)}
-            >
-              <X size={16} />
-            </button>
-          </div>
-
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
-            {(Object.keys(SORT_LABELS) as PhotoSortBy[]).map((key) => {
-              const selected = currentSort === key;
-              return (
-                <button
-                  key={key}
-                  type="button"
-                  role="option"
-                  aria-selected={selected}
-                  className={`lg-pill ${selected ? 'lg-pill-gold' : 'lg-surface'}`}
-                  style={{
-                    width: '100%',
-                    justifyContent: 'space-between',
-                    padding: '11px 14px',
-                    borderRadius: 14,
-                    fontSize: '0.84rem',
-                  }}
-                  onClick={() => {
-                    void triggerLightHaptic();
-                    onFilterChange({ ...filter, sortBy: key });
-                    setSortSheetOpen(false);
-                  }}
-                >
-                  <span>{SORT_LABELS[key]}</span>
-                  {selected && <Check size={15} />}
-                </button>
-              );
-            })}
-          </div>
+    <SpringSheet
+      open={sortSheetOpen}
+      onClose={() => setSortSheetOpen(false)}
+      ariaLabel="选择照片排序方式"
+      header={
+        <div className="sheet-title">
+          <span className="row" style={{ gap: 6 }}>
+            <ArrowUpDown size={15} color="var(--accent-gold)" />
+            <span>作品排序方式</span>
+          </span>
+          <button
+            type="button"
+            aria-label="关闭排序菜单"
+            className="lg-pill icon-btn"
+            onClick={() => setSortSheetOpen(false)}
+          >
+            <X size={16} />
+          </button>
         </div>
+      }
+    >
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+        {(Object.keys(SORT_LABELS) as PhotoSortBy[]).map((key) => {
+          const selected = currentSort === key;
+          return (
+            <button
+              key={key}
+              type="button"
+              role="option"
+              aria-selected={selected}
+              className={`lg-pill ${selected ? 'lg-pill-gold' : 'lg-surface'}`}
+              style={{
+                width: '100%',
+                justifyContent: 'space-between',
+                padding: '11px 14px',
+                borderRadius: 14,
+                fontSize: '0.84rem',
+              }}
+              onClick={() => {
+                void triggerLightHaptic();
+                onFilterChange({ ...filter, sortBy: key });
+                setSortSheetOpen(false);
+              }}
+            >
+              <span>{SORT_LABELS[key]}</span>
+              {selected && <Check size={15} />}
+            </button>
+          );
+        })}
       </div>
-    )}
+    </SpringSheet>
     </>
   );
 }

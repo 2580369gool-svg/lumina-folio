@@ -1,5 +1,7 @@
 import { Camera, Images, Palette, Plus, Settings } from 'lucide-react';
+import { m } from 'motion/react';
 import { triggerLightHaptic } from '../media/haptics';
+import { SPRING_CAPSULE } from '../motion/spring';
 
 interface FloatingDockProps {
   activeSection: 'gallery' | 'viewfinder' | 'spectrum' | 'settings';
@@ -22,37 +24,59 @@ export function FloatingDock({
   onOpenSpectrum,
   onOpenSettings,
 }: FloatingDockProps) {
+  const renderTab = (
+    id: 'gallery' | 'viewfinder' | 'spectrum' | 'settings',
+    label: string,
+    icon: React.ReactNode,
+    onClick: () => void
+  ) => {
+    const isActive = activeSection === id;
+    return (
+      <button
+        type="button"
+        className={`dock-btn ${isActive ? 'active' : ''}`}
+        aria-current={isActive ? 'page' : undefined}
+        onClick={onClick}
+      >
+        {isActive && (
+          <m.span
+            layoutId="dock-active-pill"
+            className="dock-active-pill"
+            aria-hidden="true"
+            transition={SPRING_CAPSULE}
+          />
+        )}
+        <m.span
+          className="dock-btn-icon"
+          animate={{ scale: isActive ? 1.07 : 1, y: isActive ? -0.5 : 0 }}
+          transition={SPRING_CAPSULE}
+        >
+          {icon}
+        </m.span>
+        <span className="dock-btn-label">{label}</span>
+      </button>
+    );
+  };
+
   return (
     <nav className={`dock ${chromeHidden ? 'is-chrome-hidden' : ''}`} aria-label="底部主导航">
-      <button
-        type="button"
-        className={`dock-btn ${activeSection === 'gallery' ? 'active' : ''}`}
-        onClick={() => {
-          void triggerLightHaptic();
-          onGoGallery();
-        }}
-      >
-        <Images size={18} />
-        <span>展厅</span>
-      </button>
+      {renderTab('gallery', '展厅', <Images size={18} />, () => {
+        void triggerLightHaptic();
+        onGoGallery();
+      })}
 
-      <button
-        type="button"
-        className={`dock-btn ${activeSection === 'viewfinder' ? 'active' : ''}`}
-        onClick={() => {
-          void triggerLightHaptic();
-          if (hasPhotos) onOpenViewfinder();
-          else onOpenImportMenu();
-        }}
-      >
-        <Camera size={18} />
-        <span>取景印相</span>
-      </button>
+      {renderTab('viewfinder', '取景印相', <Camera size={18} />, () => {
+        void triggerLightHaptic();
+        if (hasPhotos) onOpenViewfinder();
+        else onOpenImportMenu();
+      })}
 
-      <button
+      <m.button
         type="button"
         className="dock-add-pill"
         aria-label="入馆菜单"
+        whileTap={{ scale: 0.94 }}
+        transition={SPRING_CAPSULE}
         onClick={() => {
           void triggerLightHaptic();
           onOpenImportMenu();
@@ -60,31 +84,17 @@ export function FloatingDock({
       >
         <Plus size={15} strokeWidth={2.5} />
         <span>入馆</span>
-      </button>
+      </m.button>
 
-      <button
-        type="button"
-        className={`dock-btn ${activeSection === 'spectrum' ? 'active' : ''}`}
-        onClick={() => {
-          void triggerLightHaptic();
-          onOpenSpectrum();
-        }}
-      >
-        <Palette size={18} />
-        <span>光影色谱</span>
-      </button>
+      {renderTab('spectrum', '光影色谱', <Palette size={18} />, () => {
+        void triggerLightHaptic();
+        onOpenSpectrum();
+      })}
 
-      <button
-        type="button"
-        className={`dock-btn ${activeSection === 'settings' ? 'active' : ''}`}
-        onClick={() => {
-          void triggerLightHaptic();
-          onOpenSettings();
-        }}
-      >
-        <Settings size={18} />
-        <span>设置</span>
-      </button>
+      {renderTab('settings', '设置', <Settings size={18} />, () => {
+        void triggerLightHaptic();
+        onOpenSettings();
+      })}
     </nav>
   );
 }

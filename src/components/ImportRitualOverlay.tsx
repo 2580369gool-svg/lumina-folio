@@ -1,5 +1,6 @@
 import { ChevronLeft, ChevronRight, Sparkles, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
+import { SpringModal } from '../motion/spring';
 import { useBackHandler } from '../state/back-stack';
 import { useScrollLock } from '../state/scroll-lock';
 import type { ImportRitualState } from '../state/use-library-store';
@@ -157,9 +158,15 @@ export function ImportRitualOverlay({
         ))}
       </div>
 
-      {ritual.showFeelingModal && currentPhoto && (
-        <div className="modal-overlay">
-          <div className="modal-card lg-sheet anim-modal" role="dialog" aria-label="拍摄感受手记">
+      <SpringModal
+        open={Boolean(ritual.showFeelingModal && currentPhoto)}
+        onClose={onDismiss}
+        closeOnBackdrop={false}
+        role="dialog"
+        ariaLabel="拍摄感受手记"
+      >
+        {currentPhoto && (
+          <>
             <div className="row-between" style={{ marginBottom: 12 }}>
               <div className="row">
                 <Sparkles size={16} color="#fde68a" />
@@ -315,9 +322,9 @@ export function ImportRitualOverlay({
                 </button>
               </div>
             </div>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </SpringModal>
     </>
   );
 }

@@ -1,5 +1,6 @@
 import { Copy, Download, ExternalLink, FileText, RefreshCw, Sparkles, X } from 'lucide-react';
 import { triggerLightHaptic } from '../media/haptics';
+import { SpringModal } from '../motion/spring';
 import { parseReleaseNotes, type ReleaseUpdateInfo } from '../state/app-updater';
 import { useBackHandler } from '../state/back-stack';
 import { useScrollLock } from '../state/scroll-lock';
@@ -64,27 +65,23 @@ export function AppUpdateModal({
   useBackHandler(open && !downloading, onClose);
   useScrollLock(open);
 
-  if (!open || !release) return null;
-
-  const sizeMb = release.apkSize > 0 ? `${(release.apkSize / (1024 * 1024)).toFixed(1)} MB` : '';
-  const dateText = formatPublishedDate(release.publishedAt);
-  const parsed = parseReleaseNotes(release.releaseNotes);
+  const isVisible = Boolean(open && release);
+  const sizeMb = release && release.apkSize > 0 ? `${(release.apkSize / (1024 * 1024)).toFixed(1)} MB` : '';
+  const dateText = formatPublishedDate(release?.publishedAt);
+  const parsed = release ? parseReleaseNotes(release.releaseNotes) : { headline: '', items: [] };
 
   return (
-    <div
-      className="modal-overlay"
+    <SpringModal
+      open={isVisible}
+      onClose={onClose}
+      closeOnBackdrop={!downloading}
       role="dialog"
-      aria-modal="true"
-      aria-label="发现新版本"
-      onClick={() => {
-        if (!downloading) onClose();
-      }}
+      ariaModal={true}
+      ariaLabel="发现新版本"
+      cardStyle={{ maxWidth: 388, padding: 16 }}
     >
-      <div
-        className="modal-card lg-sheet anim-modal"
-        style={{ maxWidth: 388, padding: 16 }}
-        onClick={(e) => e.stopPropagation()}
-      >
+      {release && (
+        <>
         <div className="sheet-title" style={{ flexShrink: 0, marginBottom: 10 }}>
           <div className="row" style={{ gap: 6 }}>
             <Sparkles size={16} color="var(--accent-gold)" />
@@ -333,7 +330,8 @@ export function AppUpdateModal({
             </button>
           </div>
         )}
-      </div>
-    </div>
+        </>
+      )}
+    </SpringModal>
   );
 }

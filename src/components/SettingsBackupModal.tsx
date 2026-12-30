@@ -10,7 +10,9 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { m } from 'motion/react';
 import { triggerLightHaptic } from '../media/haptics';
+import { SPRING_COLLAPSE, SpringModal } from '../motion/spring';
 import { luminaMediaBridge, type LuminaPermissionsStatus } from '../native/lumina-media';
 import { useBackHandler } from '../state/back-stack';
 import { useScrollLock } from '../state/scroll-lock';
@@ -40,7 +42,7 @@ export function SettingsBackupModal({
   open,
   snapshot,
   storageStats,
-  currentVersion = '2.1.1',
+  currentVersion = '2.1.2',
   checkingUpdate = false,
   onCheckUpdate,
   onClose,
@@ -78,8 +80,6 @@ export function SettingsBackupModal({
     }
   }, [open, s.galleryTitle, s.gallerySubtitle, s.photographerName]);
 
-  if (!open) return null;
-
   const handleSaveIdentity = async () => {
     await onUpdateSettings({
       galleryTitle: title.trim() || '流光影集',
@@ -111,9 +111,8 @@ export function SettingsBackupModal({
   const permOk = perms.photos === 'all' && perms.camera;
 
   return (
-    <div className="modal-overlay" onClick={onClose}>
-      <div className="modal-card lg-sheet anim-modal" onClick={(e) => e.stopPropagation()}>
-        <div className="sheet-title" style={{ flexShrink: 0 }}>
+    <SpringModal open={open} onClose={onClose} ariaLabel="设置">
+      <div className="sheet-title" style={{ flexShrink: 0 }}>
           <span>设置</span>
           <button type="button" aria-label="关闭" className="lg-pill icon-btn" onClick={onClose}>
             <X size={16} />
@@ -300,7 +299,12 @@ export function SettingsBackupModal({
             </button>
 
             {identityOpen && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 7, marginTop: 10 }}>
+              <m.div
+                initial={{ opacity: 0, y: -6 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={SPRING_COLLAPSE}
+                style={{ display: 'flex', flexDirection: 'column', gap: 7, marginTop: 10 }}
+              >
                 <div className="row">
                   <input
                     type="text"
@@ -332,7 +336,7 @@ export function SettingsBackupModal({
                     保存
                   </button>
                 </div>
-              </div>
+              </m.div>
             )}
           </div>
 
@@ -356,7 +360,6 @@ export function SettingsBackupModal({
             </div>
           )}
         </div>
-      </div>
-    </div>
+    </SpringModal>
   );
 }

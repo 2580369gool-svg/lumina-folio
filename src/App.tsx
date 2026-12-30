@@ -22,6 +22,7 @@ import {
   type ColorFamily,
   type PhotoPaletteEntry,
 } from './media/palette-extractor';
+import { LuminaMotionRoot } from './motion/spring';
 import { luminaMediaBridge } from './native/lumina-media';
 import {
   APP_FALLBACK_VERSION,
@@ -455,7 +456,7 @@ export function App({ fsOverride, previewOverride }: AppProps) {
   );
 
   return (
-    <>
+    <LuminaMotionRoot>
       <AmbientBackdrop palette={ambientPalette} />
 
       {/* Top & Bottom Progressive Edge Blur Masks while Browsing Gallery (Always Mounted for Smooth Opacity Fade) */}
@@ -782,6 +783,6 @@ export function App({ fsOverride, previewOverride }: AppProps) {
         onCopyDownloadLink={handleCopyUpdateLink}
         onClose={() => setUpdateModalOpen(false)}
       />
-    </>
+    </LuminaMotionRoot>
   );
 }

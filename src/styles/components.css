@@ -152,20 +152,52 @@
   gap: 2px;
 }
 .segmented .lg-pill {
+  position: relative;
   padding: 7px 4px;
   font-size: 0.72rem;
   border-color: transparent;
   background-color: transparent;
   background-image: none;
+  box-shadow: none;
 }
 .segmented .lg-pill.active {
-  background-color: rgba(255, 255, 255, 0.18);
-  background-image: linear-gradient(135deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0));
-  border-color: rgba(255, 255, 255, 0.42);
+  background-color: transparent;
+  background-image: none;
+  border-color: transparent;
+  box-shadow: none;
+  color: #ffffff;
 }
 :root[data-theme='light'] .segmented .lg-pill.active {
-  background-color: rgba(18, 28, 46, 0.88);
-  border-color: rgba(15, 23, 42, 0.9);
+  background-color: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  color: #ffffff;
+}
+.segmented-active-pill {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  z-index: 0;
+  pointer-events: none;
+  background-color: rgba(255, 255, 255, 0.18);
+  background-image: linear-gradient(135deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.02));
+  border: 0.5px solid rgba(255, 255, 255, 0.44);
+  box-shadow: inset 0 1px 0.6px rgba(255, 255, 255, 0.62);
+}
+:root[data-theme='light'] .segmented-active-pill {
+  background-color: rgba(15, 23, 42, 0.88);
+  background-image: linear-gradient(135deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0));
+  border-color: rgba(15, 23, 42, 0.92);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.18);
+}
+
+.pill-content {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
 }
 
 .view-switch {
@@ -176,6 +208,7 @@
   flex-shrink: 0;
 }
 .view-switch button {
+  position: relative;
   width: 32px;
   height: 30px;
   border-radius: 999px;
@@ -189,6 +222,15 @@
 }
 .view-switch button.active {
   color: #fff;
+  background: transparent;
+  box-shadow: none;
+}
+.view-switch-active-pill {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  z-index: 0;
+  pointer-events: none;
   background: rgba(255, 255, 255, 0.22);
   box-shadow: inset 0 1px 0.5px rgba(255, 255, 255, 0.65);
 }
@@ -411,6 +453,7 @@
 }
 
 .dock-btn {
+  position: relative;
   border: none;
   background: transparent;
   display: flex;
@@ -420,14 +463,52 @@
   font-size: 0.62rem;
   color: var(--text-muted);
   cursor: pointer;
-  padding: 3px 0;
+  padding: 5px 2px;
+  border-radius: 999px;
   white-space: nowrap;
 }
 .dock-btn:active {
-  transform: scale(0.92);
+  transform: scale(0.93);
 }
 .dock-btn.active {
   color: #ffffff;
+}
+.dock-active-pill {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  z-index: 0;
+  pointer-events: none;
+  background-color: rgba(255, 255, 255, 0.14);
+  background-image: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.16) 0%,
+    rgba(255, 255, 255, 0.02) 100%
+  );
+  border: 0.5px solid rgba(255, 255, 255, 0.34);
+  box-shadow:
+    inset 0 1px 0.6px rgba(255, 255, 255, 0.52),
+    0 2px 8px rgba(0, 0, 0, 0.22);
+}
+:root[data-theme='light'] .dock-active-pill {
+  background-color: rgba(15, 23, 42, 0.09);
+  background-image: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.65) 0%,
+    rgba(15, 23, 42, 0.04) 100%
+  );
+  border-color: rgba(15, 23, 42, 0.14);
+  box-shadow:
+    inset 0 1px 0.8px rgba(255, 255, 255, 0.95),
+    0 2px 6px rgba(15, 23, 42, 0.08);
+}
+.dock-btn-icon,
+.dock-btn-label {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .dock-add-pill {
@@ -893,7 +974,7 @@
   color: #5c4f3a;
 }
 
-/* ==================== Sheets & Modals (Guaranteed Android Paint) ==================== */
+/* ==================== Sheets & Modals (Guaranteed Android Paint + Motion Spring) ==================== */
 .sheet-overlay {
   position: fixed;
   inset: 0;
@@ -903,7 +984,6 @@
   align-items: flex-end;
   justify-content: center;
   overscroll-behavior: contain;
-  animation: fadeIn 0.2s ease both;
 }
 .sheet-panel {
   width: min(560px, 100%);
@@ -911,7 +991,14 @@
   overflow-y: auto;
   border-radius: 26px 26px 0 0;
   padding: 10px 16px calc(var(--safe-bottom) + 16px);
-  animation: sheetUp 0.3s var(--spring-smooth) both;
+  will-change: transform;
+}
+.sheet-drag-handle {
+  touch-action: none;
+  cursor: grab;
+}
+.sheet-drag-handle:active {
+  cursor: grabbing;
 }
 .sheet-grabber {
   width: 38px;
@@ -2023,8 +2110,12 @@ video::-webkit-media-controls-overlay-play-button {
 /* ==================== Light Theme High-Contrast Readability Overrides ==================== */
 :root[data-theme='light'] .view-switch button.active {
   color: #ffffff;
-  background: #0f172a;
+  background: transparent;
   box-shadow: none;
+}
+:root[data-theme='light'] .view-switch-active-pill {
+  background: #0f172a;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.22);
 }
 :root[data-theme='light'] .dock-add-pill {
   background-color: #f59e0b;

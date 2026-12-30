@@ -1,5 +1,6 @@
 import { Camera, Clock, FileImage, Lock, X } from 'lucide-react';
 import { useState } from 'react';
+import { SpringSheet } from '../motion/spring';
 import { useBackHandler } from '../state/back-stack';
 import { useScrollLock } from '../state/scroll-lock';
 import { getEffectivePhotoCoordinates, getPhotoStorageMode } from '../storage/library-repo';
@@ -30,8 +31,6 @@ export function PhotoExifDetailSheet({
   useBackHandler(open, onClose);
   useScrollLock(open);
 
-  if (!open) return null;
-
   const ex = photo.exif;
   const coords = getEffectivePhotoCoordinates(photo);
   const storageMode = getPhotoStorageMode(photo);
@@ -55,9 +54,11 @@ export function PhotoExifDetailSheet({
   );
 
   return (
-    <div className="sheet-overlay" onClick={onClose}>
-      <div className="sheet-panel lg-sheet" onClick={(e) => e.stopPropagation()}>
-        <div className="sheet-grabber" />
+    <SpringSheet
+      open={open}
+      onClose={onClose}
+      ariaLabel={`作品完整档案 ${photo.collectionNumber}`}
+      header={
         <div className="sheet-title">
           <span>作品完整档案 · {photo.collectionNumber}</span>
           <button
@@ -69,6 +70,8 @@ export function PhotoExifDetailSheet({
             <X size={16} />
           </button>
         </div>
+      }
+    >
 
         <span className="field-label" style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
           <Camera size={13} /> 光学与曝光参数
@@ -137,7 +140,6 @@ export function PhotoExifDetailSheet({
               : '原图未记录 GPS'
           )}
         </div>
-      </div>
-    </div>
+    </SpringSheet>
   );
 }

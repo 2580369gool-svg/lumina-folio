@@ -1,4 +1,5 @@
 import { AlertTriangle, Trash2 } from 'lucide-react';
+import { SpringModal } from '../motion/spring';
 import { useBackHandler } from '../state/back-stack';
 import { useScrollLock } from '../state/scroll-lock';
 import { sanitizeImportedTitle } from '../storage/library-repo';
@@ -22,20 +23,18 @@ export function DeleteConfirmModal({
   useBackHandler(open, onCancel);
   useScrollLock(open);
 
-  if (!open) return null;
-
   const cleanTitle = sanitizeImportedTitle(photo.backNote.title) || photo.collectionNumber;
 
   return (
-    <div className="modal-overlay" style={{ zIndex: 95 }} onClick={onCancel}>
-      <div
-        className="modal-card lg-sheet anim-modal"
-        style={{ maxWidth: 340, padding: 18 }}
-        role="alertdialog"
-        aria-label="确认移除作品"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="row" style={{ marginBottom: 10 }}>
+    <SpringModal
+      open={open}
+      onClose={onCancel}
+      overlayStyle={{ zIndex: 95 }}
+      cardStyle={{ maxWidth: 340, padding: 18 }}
+      role="alertdialog"
+      ariaLabel="确认移除作品"
+    >
+      <div className="row" style={{ marginBottom: 10 }}>
           <AlertTriangle size={19} color="#f87171" />
           <strong style={{ fontSize: '0.96rem' }}>确认从馆藏移除这幅作品？</strong>
         </div>
@@ -92,7 +91,6 @@ export function DeleteConfirmModal({
             <Trash2 size={13} /> 确认从馆藏移除
           </button>
         </div>
-      </div>
-    </div>
+    </SpringModal>
   );
 }

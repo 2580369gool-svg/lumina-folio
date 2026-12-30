@@ -36,6 +36,11 @@
 
 ## 变更日志（按日期倒序）
 
+### 2026-12-30（`v2.1.2` / `versionCode 11` Motion 物理弹簧液态胶囊与抽屉阻尼交互）
+- **轻量接入 `motion` 打造 120Hz iOS 临界阻尼弹簧交互**
+  - **改动**：新增 `src/motion/spring.tsx`（`LuminaMotionRoot` 封装 `LazyMotion(domMax)` + `MotionConfig(reducedMotion="user")`，提供 `SPRING_CAPSULE` / `SPRING_SHEET` / `SPRING_MODAL` 参数以及 `SpringModal` / `SpringSheet` 原语）；底栏 `FloatingDock`、顶栏「精选展厅 / 影集」分段栏与 3 视图切换器升级为 `layoutId` 共享液态玻璃滑块（深浅双主题高光边缘独立适配）；入馆菜单、排序菜单、EXIF 详情抽屉升级为支持顶部抓手下拉阻尼关闭的 `SpringSheet`（抓手 `touch-action: none` + `useDragControls` 避免与内部滚动冲突）；设置、影集管理、权限引导、删除确认、OTA 更新及入馆手记弹窗升级为 `SpringModal`；在测试环境跳过 `AnimatePresence` 退出滞留以保持全部同步单测稳定；新增 `tests/motion-spring-ui.test.tsx`。
+  - **涉及文件**：`src/motion/spring.tsx`、`src/App.tsx`、`src/components/FloatingDock.tsx`、`src/components/GalleryHeader.tsx`、`src/components/PermissionGuideModal.tsx`、`src/components/PhotoExifDetailSheet.tsx`、`src/components/AlbumManagerModal.tsx`、`src/components/SettingsBackupModal.tsx`、`src/components/DeleteConfirmModal.tsx`、`src/components/AppUpdateModal.tsx`、`src/components/ImportRitualOverlay.tsx`、`src/styles/components.css`、`tests/motion-spring-ui.test.tsx`。
+
 ### 2026-12-28（大图环境背景双槽位乒乓零跳变修复）
 - **修复深浅双主题大图左右切图时背景“跳动两下”Bug**
   - **改动**：重构 `AmbientBackdrop.tsx` 为固定双槽位（`Slot 0 / Slot 1`）Direct-DOM 乒乓轮换，移除结束搬运与卸载逻辑、升级为双层 `rAF` 防止首帧合并、`local` 模式槽位携带不透明 `var(--bg-obsidian)` 底色消除半透明叠加跌落，快速连续切图时取消旧调度并原地重定向顶层淡入槽位保住底层不透明槽位；`DarkroomSlideshow` 补充 `local` 属性；新增回归单测覆盖双槽位持久挂载、零搬运与连续快切。

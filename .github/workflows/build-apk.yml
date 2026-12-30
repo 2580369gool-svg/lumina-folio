@@ -72,7 +72,7 @@ jobs:
             echo "::error::No APK found in release output!"
             exit 1
           fi
-          OUT_APK="流光影集_OPPO_FindX9Pro_v2.1.1.apk"
+          OUT_APK="流光影集_OPPO_FindX9Pro_v2.1.2.apk"
           cp "$RAW_APK" "$OUT_APK"
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name "apksigner" | sort -V | tail -n 1)
           "$APKSIGNER" verify --verbose "$OUT_APK"
@@ -86,19 +86,19 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: lumina-folio-release-apk
-          path: 流光影集_OPPO_FindX9Pro_v2.1.1.apk
+          path: 流光影集_OPPO_FindX9Pro_v2.1.2.apk
           if-no-files-found: error
 
       - name: Publish latest APK to GitHub Release
         if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.1.1
-          name: "流光影集 Lumina Folio v2.1.1 (取景印相沉浸全屏、90° 竖握与选图重构)"
+          tag_name: v2.1.2
+          name: "流光影集 Lumina Folio v2.1.2 (Motion 物理弹簧液态胶囊与抽屉阻尼交互)"
           body: |
-            ### 流光影集 v2.1.1 更新说明
-            - **取景印相沉浸大预览体验**：收紧工作台边缘与底部面板释放更大预览画面；**轻点画面一键隐去/恢复周围 UI**，成片顺滑放大铺满屏幕；缩放扩至 100%～300% 并支持双指捏合缩放主体。
-            - **横屏相机 90° 竖握 + 屏内完整适配**：5 台横屏相机新增「横握 / 竖握 90°」切换（载入竖屏照片自动切换竖握，3:2 横屏秒变 2:3 竖屏完美契合竖构图），并支持「屏内铺满 / 屏内完整留黑」。
-            - **彻底修复选图弹窗叠牌并升级大图选图**：根治 Android WebView 下 150+ 张馆藏选图网格挤压重叠问题，升级为 3 列 3:4 大卡片 + 点击放大镜查看大图预览，并在顶栏新增 `‹ / ›` 免弹窗快捷切换上下张作品。
-          files: 流光影集_OPPO_FindX9Pro_v2.1.1.apk
+            ### 流光影集 v2.1.2 更新说明
+            - **顶栏与底栏液态玻璃弹簧滑块**：轻量接入 `motion` (`LazyMotion + domMax`)，底部主导航、顶栏「精选展厅 / 影集」分段栏与 3 视图切换器全面升级为 `layoutId` 临界阻尼液态玻璃滑块，深浅双主题高光边缘通透跟手。
+            - **全站弹窗与底部抽屉物理弹簧升级**：入馆菜单、排序菜单、EXIF 完整档案抽屉升级为 `SpringSheet`（支持顶部抓手下拉阻尼关闭且不干扰内部滚动）；设置、影集管理、权限引导、删除确认、OTA 更新与入馆手记弹窗升级为 `SpringModal` 物理弹性进出场。
+            - **严守 120Hz 性能与老馆藏零回归**：动效仅驱动纯 GPU 合成属性（`transform` / `opacity`），零触碰大图看图手势与双槽位环境光，完整保留现有馆藏。
+          files: 流光影集_OPPO_FindX9Pro_v2.1.2.apk
           make_latest: true
