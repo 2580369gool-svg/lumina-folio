@@ -1279,7 +1279,7 @@ public class LuminaMediaPlugin extends Plugin {
         if (call == null) return;
         String sourceUriStr = call.getString("_targetSourceUri", "");
         String relPath = call.getString("_targetRelPath", "");
-        String fileName = call.getString("_targetFileName", "OPPO_CAM_" + System.currentTimeMillis() + ".jpg");
+        String fileName = call.getString("_targetFileName", "Lumina_CAM_" + System.currentTimeMillis() + ".jpg");
         String photoId = call.getString("_targetPhotoId", "");
 
         if (sourceUriStr != null && !sourceUriStr.isEmpty() && photoId != null && !photoId.isEmpty()) {
@@ -1349,7 +1349,7 @@ public class LuminaMediaPlugin extends Plugin {
             Context ctx = getContext();
             PackageInfo info = ctx.getPackageManager().getPackageInfo(ctx.getPackageName(), 0);
             JSObject res = new JSObject();
-            res.put("versionName", info.versionName != null ? info.versionName : "2.0.3");
+            res.put("versionName", info.versionName != null ? info.versionName : "2.2.2");
             long versionCode =
                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
                     ? info.getLongVersionCode()
@@ -1358,8 +1358,8 @@ public class LuminaMediaPlugin extends Plugin {
             call.resolve(res);
         } catch (Exception ex) {
             JSObject fallback = new JSObject();
-            fallback.put("versionName", "2.0.3");
-            fallback.put("versionCode", 8);
+            fallback.put("versionName", "2.2.2");
+            fallback.put("versionCode", 14);
             call.resolve(fallback);
         }
     }

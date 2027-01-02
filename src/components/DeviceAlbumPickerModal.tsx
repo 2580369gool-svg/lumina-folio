@@ -676,6 +676,7 @@ export function DeviceAlbumPickerModal({
           role="dialog"
           aria-modal="true"
           aria-label="预览相册大图"
+          className="picker-preview-overlay"
           onClick={(e) => e.stopPropagation()}
           style={{
             position: 'fixed',
@@ -694,7 +695,7 @@ export function DeviceAlbumPickerModal({
           <div className="row-between" style={{ flexShrink: 0, marginBottom: 8 }}>
             <button
               type="button"
-              className="lg-pill lg-surface"
+              className="lg-pill picker-preview-pill"
               onClick={() => setPreviewIndex(null)}
             >
               <ChevronLeft size={15} /> 返回列表
@@ -712,7 +713,7 @@ export function DeviceAlbumPickerModal({
 
             <button
               type="button"
-              className={`lg-pill ${selectedMap.has(previewEntry.id) ? 'lg-pill-gold' : 'lg-surface'}`}
+              className={`lg-pill picker-preview-pill ${selectedMap.has(previewEntry.id) ? 'picker-preview-pill-gold' : ''}`}
               onClick={() => toggleSelect(previewEntry)}
             >
               <Check size={13} />
@@ -749,7 +750,7 @@ export function DeviceAlbumPickerModal({
               <button
                 type="button"
                 aria-label="上一张"
-                className="lg-pill lg-surface icon-btn"
+                className="lg-pill icon-btn picker-preview-pill"
                 style={{ position: 'absolute', left: 4, zIndex: 2 }}
                 onClick={() => goPreviewDelta(-1)}
               >
@@ -780,7 +781,7 @@ export function DeviceAlbumPickerModal({
               <button
                 type="button"
                 aria-label="下一张"
-                className="lg-pill lg-surface icon-btn"
+                className="lg-pill icon-btn picker-preview-pill"
                 style={{ position: 'absolute', right: 4, zIndex: 2 }}
                 onClick={() => goPreviewDelta(1)}
               >
@@ -790,7 +791,7 @@ export function DeviceAlbumPickerModal({
           </div>
 
           <div
-            className="row-between lg-surface"
+            className="row-between picker-preview-bar"
             style={{
               flexShrink: 0,
               marginTop: 8,

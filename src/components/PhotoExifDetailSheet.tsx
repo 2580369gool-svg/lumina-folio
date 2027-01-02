@@ -31,60 +31,56 @@ export function PhotoExifDetailSheet({
   useBackHandler(open, onClose);
   useScrollLock(open);
 
-  const ex = photo.exif;
-  const coords = getEffectivePhotoCoordinates(photo);
-  const storageMode = getPhotoStorageMode(photo);
-  const mp = ((photo.width * photo.height) / 1_000_000).toFixed(1);
-  const mb = (photo.byteSize / (1024 * 1024)).toFixed(2);
+  const renderBody = () => {
+    const ex = photo.exif;
+    const coords = getEffectivePhotoCoordinates(photo);
+    const storageMode = getPhotoStorageMode(photo);
+    const mp = ((photo.width * photo.height) / 1_000_000).toFixed(1);
+    const mb = (photo.byteSize / (1024 * 1024)).toFixed(2);
 
-  const renderRow = (label: string, value?: string | number | null) => (
-    <div
-      className="row-between"
-      style={{
-        padding: '6px 0',
-        borderBottom: '0.5px solid rgba(148, 163, 184, 0.14)',
-        fontSize: '0.77rem',
-      }}
-    >
-      <span style={{ color: 'var(--text-muted)' }}>{label}</span>
-      <strong style={{ fontFamily: "'JetBrains Mono', monospace", textAlign: 'right', maxWidth: '66%' }}>
-        {value !== undefined && value !== null && value !== '' ? value : '—'}
-      </strong>
-    </div>
-  );
+    const renderRow = (label: string, value?: string | number | null) => (
+      <div
+        className="row-between"
+        style={{
+          padding: '6px 0',
+          borderBottom: '0.5px solid rgba(148, 163, 184, 0.14)',
+          fontSize: '0.77rem',
+        }}
+      >
+        <span style={{ color: 'var(--text-muted)' }}>{label}</span>
+        <strong style={{ fontFamily: "'JetBrains Mono', monospace", textAlign: 'right', maxWidth: '66%' }}>
+          {value !== undefined && value !== null && value !== '' ? value : '—'}
+        </strong>
+      </div>
+    );
 
-  return (
-    <SpringSheet
-      open={open}
-      onClose={onClose}
-      ariaLabel={`作品完整档案 ${photo.collectionNumber}`}
-      header={
-        <div className="sheet-title">
-          <span>作品完整档案 · {photo.collectionNumber}</span>
-          <button
-            type="button"
-            aria-label="关闭详情"
-            className="lg-pill icon-btn"
-            onClick={onClose}
-          >
-            <X size={16} />
-          </button>
-        </div>
-      }
-    >
-
+    return (
+      <>
         <span className="field-label" style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
           <Camera size={13} /> 光学与曝光参数
         </span>
-        <div className="lg-surface" style={{ padding: '6px 12px', borderRadius: 14 }}>
+        <div className="sheet-card">
           {renderRow('相机品牌', ex.make)}
           {renderRow('机身型号', ex.model)}
           {renderRow('镜头规格', ex.lensModel)}
-          {renderRow('物理焦距 / 等效 35mm', [ex.focalLength ? `${ex.focalLength}mm` : '', ex.focalLengthEquivalent ? `等效 ${ex.focalLengthEquivalent}mm` : ''].filter(Boolean).join(' · '))}
+          {renderRow(
+            '物理焦距 / 等效 35mm',
+            [
+              ex.focalLength ? `${ex.focalLength}mm` : '',
+              ex.focalLengthEquivalent ? `等效 ${ex.focalLengthEquivalent}mm` : '',
+            ]
+              .filter(Boolean)
+              .join(' · ')
+          )}
           {renderRow('光圈值', ex.fNumber ? `f/${ex.fNumber}` : undefined)}
           {renderRow('快门速度', ex.exposureTime)}
           {renderRow('感光度 ISO', ex.iso)}
-          {renderRow('曝光补偿', ex.exposureBias !== undefined ? `${ex.exposureBias > 0 ? '+' : ''}${ex.exposureBias} EV` : undefined)}
+          {renderRow(
+            '曝光补偿',
+            ex.exposureBias !== undefined
+              ? `${ex.exposureBias > 0 ? '+' : ''}${ex.exposureBias} EV`
+              : undefined
+          )}
           {renderRow('测光 / 白平衡', [ex.meteringMode, ex.whiteBalance].filter(Boolean).join(' · '))}
           {renderRow('闪光灯 / 固件', [ex.flash, ex.software].filter(Boolean).join(' · '))}
         </div>
@@ -92,7 +88,7 @@ export function PhotoExifDetailSheet({
         <span className="field-label" style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
           <FileImage size={13} /> 原图尺寸与馆藏存储
         </span>
-        <div className="lg-surface" style={{ padding: '6px 12px', borderRadius: 14 }}>
+        <div className="sheet-card">
           {renderRow('原始像素尺寸', `${photo.width} × ${photo.height} (${mp} MP)`)}
           {renderRow('1:1 原图字节体积', `${mb} MB (${photo.byteSize.toLocaleString()} B)`)}
           {renderRow('封装格式 / 色彩空间', [photo.mimeType, ex.colorSpace].filter(Boolean).join(' · '))}
@@ -130,7 +126,7 @@ export function PhotoExifDetailSheet({
         <span className="field-label" style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
           <Clock size={13} /> 时间与坐标信息
         </span>
-        <div className="lg-surface" style={{ padding: '6px 12px', borderRadius: 14 }}>
+        <div className="sheet-card">
           {renderRow('快门拍摄时间', formatFullTime(photo.capturedAt ?? ex.capturedAt))}
           {renderRow('无损入馆时间', formatFullTime(photo.importedAt))}
           {renderRow(
@@ -140,6 +136,30 @@ export function PhotoExifDetailSheet({
               : '原图未记录 GPS'
           )}
         </div>
+      </>
+    );
+  };
+
+  return (
+    <SpringSheet
+      open={open}
+      onClose={onClose}
+      ariaLabel={`作品完整档案 ${photo.collectionNumber}`}
+      header={
+        <div className="sheet-title">
+          <span>作品完整档案 · {photo.collectionNumber}</span>
+          <button
+            type="button"
+            aria-label="关闭详情"
+            className="lg-pill icon-btn"
+            onClick={onClose}
+          >
+            <X size={16} />
+          </button>
+        </div>
+      }
+    >
+      {open ? renderBody() : null}
     </SpringSheet>
   );
 }

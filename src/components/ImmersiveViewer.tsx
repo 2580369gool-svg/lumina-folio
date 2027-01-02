@@ -263,12 +263,26 @@ export function ImmersiveViewer({
           heroWrapRef.current.style.opacity = '0';
           closeHeroTimerRef.current = setTimeout(() => onClose(), 245);
         } else {
-          // Pure GPU compositor glide (no non-composited border-radius animation)
+          // Exact shared-element glide with inverse elliptical corner-radius compensation (0px land jump!)
+          const cardRadius =
+            cardEl && typeof getComputedStyle === 'function'
+              ? parseFloat(getComputedStyle(cardEl).borderRadius) || 14
+              : 14;
+          const frameEl = slabRef.current?.querySelector('.frame-borderless') as HTMLElement | null;
+          if (frameEl) {
+            const rx = Number((cardRadius / sx).toFixed(2));
+            const ry = Number((cardRadius / sy).toFixed(2));
+            frameEl.style.transition = 'none';
+            frameEl.style.borderRadius = '14px';
+            void frameEl.getBoundingClientRect();
+            frameEl.style.transition = 'border-radius 0.25s cubic-bezier(0.22, 1, 0.36, 1)';
+            frameEl.style.borderRadius = `${rx}px / ${ry}px`;
+          }
           heroWrapRef.current.style.willChange = 'transform';
           heroWrapRef.current.style.transition = 'transform 0.25s cubic-bezier(0.22, 1, 0.36, 1)';
           heroWrapRef.current.style.transform = `translate3d(${dx}px, ${dy}px, 0) scale(${sx}, ${sy})`;
           heroWrapRef.current.style.opacity = '1';
-          closeHeroTimerRef.current = setTimeout(() => onClose(), 255);
+          closeHeroTimerRef.current = setTimeout(() => onClose(), 265);
         }
       } else {
         heroWrapRef.current.style.transition = 'transform 0.2s ease, opacity 0.2s ease';
@@ -280,7 +294,6 @@ export function ImmersiveViewer({
   };
 
   useBackHandler(confirmDeleteOpen, () => setConfirmDeleteOpen(false));
-  useBackHandler(!confirmDeleteOpen && exifOpen, () => setExifOpen(false));
   useBackHandler(!confirmDeleteOpen && !exifOpen && editingBack, () => setEditingBack(false));
   useBackHandler(
     !confirmDeleteOpen && !exifOpen && !editingBack && Boolean(photo),
@@ -348,6 +361,7 @@ export function ImmersiveViewer({
     const sx = Math.max(0.15, originRect.width / Math.max(1, targetBox.width));
     const sy = Math.max(0.15, originRect.height / Math.max(1, targetBox.height));
     const aspectMismatch = Math.abs(sx - sy) / Math.max(sx, sy) > 0.08;
+    const frameEl = slabRef.current?.querySelector('.frame-borderless') as HTMLElement | null;
 
     wrap.style.willChange = aspectMismatch ? 'transform, opacity' : 'transform';
     wrap.style.transition = 'none';
@@ -359,6 +373,12 @@ export function ImmersiveViewer({
     } else {
       wrap.style.transform = `translate3d(${dx}px, ${dy}px, 0) scale(${sx}, ${sy})`;
       wrap.style.opacity = '1';
+      if (frameEl) {
+        const rx = Number((14 / sx).toFixed(2));
+        const ry = Number((14 / sy).toFixed(2));
+        frameEl.style.transition = 'none';
+        frameEl.style.borderRadius = `${rx}px / ${ry}px`;
+      }
     }
     void wrap.getBoundingClientRect();
 
@@ -371,6 +391,10 @@ export function ImmersiveViewer({
         heroWrapRef.current.style.transform = 'translate3d(0, 0, 0) scale(1, 1)';
         heroWrapRef.current.style.opacity = '1';
       }
+      if (!aspectMismatch && frameEl) {
+        frameEl.style.transition = 'border-radius 0.3s cubic-bezier(0.22, 1, 0.36, 1)';
+        frameEl.style.borderRadius = '14px';
+      }
       // Reveal blurred top/bottom chrome near the tail of the FLIP flight so mid-flight frames stay 120Hz
       chromeRevealTimerRef.current = setTimeout(() => setChromeOpenReady(true), 210);
       openHeroTimerRef.current = setTimeout(() => {
@@ -380,8 +404,12 @@ export function ImmersiveViewer({
           heroWrapRef.current.style.opacity = '';
           heroWrapRef.current.style.willChange = '';
         }
+        if (frameEl) {
+          frameEl.style.transition = '';
+          frameEl.style.borderRadius = '';
+        }
         setHeroPhase('idle');
-      }, 310);
+      }, 315);
     });
     return () => cancelAnimationFrame(rafId);
   }, [originRect, stageBox.w, stageBox.h]);
@@ -1094,17 +1122,35 @@ export function ImmersiveViewer({
                 <button
                   type="button"
                   aria-label="展开详细参数"
-                  className="lg-pill"
-                  style={{ padding: '2px 7px', fontSize: '0.67rem' }}
-                  onClick={() => setExifOpen(true)}
+                  className="lg-pill plaque-detail-btn"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    void triggerLightHaptic();
+                    setExifOpen(true);
+                  }}
                 >
-                  <Info size={11} /> 详情
+                  <Info size={12} /> 详情
                 </button>
               </div>
             </div>
 
-            <div className="plaque-row-2" onClick={() => setExifOpen(true)} style={{ cursor: 'pointer' }}>
-              <div className="plaque-exif-parts">
+            <div
+              className="plaque-row-2"
+              role="button"
+              tabIndex={0}
+              onClick={() => {
+                void triggerLightHaptic();
+                setExifOpen(true);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  setExifOpen(true);
+                }
+              }}
+              style={{ cursor: 'pointer', touchAction: 'manipulation' }}
+            >
+              <div className="plaque-exif-parts" style={{ pointerEvents: 'none' }}>
                 {hasAnyExifToken ? (
                   exifTokenOrder.map((kind, idx) => (
                     <span key={kind} className="plaque-exif-token">

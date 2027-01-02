@@ -26,7 +26,7 @@ public class MainActivity extends BridgeActivity {
             WindowCompat.setDecorFitsSystemWindows(window, false);
             window.setStatusBarColor(Color.TRANSPARENT);
             window.setNavigationBarColor(Color.TRANSPARENT);
-            window.getDecorView().setBackgroundColor(Color.parseColor("#06070B"));
+            window.getDecorView().setBackgroundColor(Color.parseColor("#EEF1F7"));
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 WindowManager.LayoutParams lp = window.getAttributes();
@@ -42,8 +42,8 @@ public class MainActivity extends BridgeActivity {
             WindowInsetsControllerCompat controller =
                 WindowCompat.getInsetsController(window, window.getDecorView());
             if (controller != null) {
-                controller.setAppearanceLightStatusBars(false);
-                controller.setAppearanceLightNavigationBars(false);
+                controller.setAppearanceLightStatusBars(true);
+                controller.setAppearanceLightNavigationBars(true);
             }
 
             // Forward exact hardware status-bar/cutout & gesture-bar insets in CSS px to WebView

@@ -2,11 +2,8 @@ import {
   ChevronDown,
   ChevronUp,
   LockOpen,
-  Moon,
   RefreshCw,
   Settings,
-  Smartphone,
-  Sun,
   Vibrate,
 } from 'lucide-react';
 import { m } from 'motion/react';
@@ -16,7 +13,7 @@ import { SPRING_COLLAPSE } from '../motion/spring';
 import { luminaMediaBridge, type LuminaPermissionsStatus } from '../native/lumina-media';
 import { useBackHandler } from '../state/back-stack';
 import type { LibraryStorageStats } from '../storage/library-repo';
-import type { AppSettings, HapticLevel, LibrarySnapshot, ThemeMode } from '../types/library';
+import type { AppSettings, HapticLevel, LibrarySnapshot } from '../types/library';
 import { RollingNumber, RollingNumberGroup } from './RollingNumber';
 
 interface SettingsBackupModalProps {
@@ -30,7 +27,6 @@ interface SettingsBackupModalProps {
   onCheckUpdate?: () => void;
   onClose: () => void;
   onUpdateSettings: (patch: Partial<AppSettings>) => Promise<AppSettings>;
-  onSwitchTheme?: (mode: ThemeMode) => void;
   onNotify: (msg: string) => void;
 }
 
@@ -45,12 +41,11 @@ export const SettingsPageView = memo(function SettingsPageView({
   active,
   snapshot,
   storageStats,
-  currentVersion = '2.2.1',
+  currentVersion = '2.2.2',
   checkingUpdate = false,
   onCheckUpdate,
   onClose,
   onUpdateSettings,
-  onSwitchTheme,
   onNotify,
 }: SettingsBackupModalProps) {
   const isActive = active ?? open;
@@ -89,8 +84,8 @@ export const SettingsPageView = memo(function SettingsPageView({
   const handleSaveIdentity = async () => {
     await onUpdateSettings({
       galleryTitle: title.trim() || '流光影集',
-      gallerySubtitle: subtitle.trim() || 'PRIVATE DARKROOM',
-      photographerName: author.trim() || '私人摄影馆藏',
+      gallerySubtitle: subtitle.trim() || 'Photography',
+      photographerName: author.trim() || '摄影馆藏',
     });
     setIdentityOpen(false);
     onNotify('展厅名称与署名已保存');
@@ -129,7 +124,7 @@ export const SettingsPageView = memo(function SettingsPageView({
           </div>
           <span className="spectrum-count">v{currentVersion}</span>
         </div>
-        <span className="spectrum-sub">馆藏空间、液态外观、触觉反馈与系统权限</span>
+        <span className="spectrum-sub">馆藏空间、触觉反馈、展厅偏好与系统权限</span>
       </div>
 
       <div className="settings-page-stack">
@@ -179,39 +174,9 @@ export const SettingsPageView = memo(function SettingsPageView({
           </div>
         </div>
 
-        {/* 2. Appearance & Haptics */}
-        <span className="settings-section-label">观感与触觉</span>
+        {/* 2. Haptics */}
+        <span className="settings-section-label">触觉反馈</span>
         <div className="lg-surface settings-card" style={{ gap: 12 }}>
-          <div className="row-between">
-            <span style={{ fontSize: '0.82rem', fontWeight: 600 }}>外观</span>
-            <div className="row" style={{ gap: 5 }}>
-              {(
-                [
-                  ['dark', '暗夜黑曜', Moon],
-                  ['light', '晨雾冰晶', Sun],
-                  ['system', '跟随系统', Smartphone],
-                ] as Array<[ThemeMode, string, typeof Moon]>
-              ).map(([mode, label, Icon]) => (
-                <button
-                  key={mode}
-                  type="button"
-                  className={`lg-pill ${s.themeMode === mode ? 'active' : ''}`}
-                  style={{ padding: '5px 10px', fontSize: '0.73rem' }}
-                  onClick={() => {
-                    void triggerLightHaptic();
-                    if (onSwitchTheme) {
-                      onSwitchTheme(mode);
-                    } else {
-                      void onUpdateSettings({ themeMode: mode });
-                    }
-                  }}
-                >
-                  <Icon size={12} /> {label}
-                </button>
-              ))}
-            </div>
-          </div>
-
           <div className="row-between">
             <span style={{ fontSize: '0.82rem', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
               <Vibrate size={14} /> 震动
@@ -302,36 +267,37 @@ export const SettingsPageView = memo(function SettingsPageView({
                 initial={{ opacity: 0, y: -6 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={SPRING_COLLAPSE}
-                style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 10 }}
+                style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 12 }}
               >
-                <div className="row">
+                <div className="identity-row">
                   <input
                     type="text"
-                    className="glass-input"
-                    style={{ flex: 1 }}
+                    className="glass-input identity-pill-input"
                     value={title}
                     placeholder="展厅主标题"
                     onChange={(e) => setTitle(e.target.value)}
                   />
                   <input
                     type="text"
-                    className="glass-input"
-                    style={{ flex: 1 }}
+                    className="glass-input identity-pill-input"
                     value={author}
                     placeholder="摄影师署名"
                     onChange={(e) => setAuthor(e.target.value)}
                   />
                 </div>
-                <div className="row">
+                <div className="identity-row">
                   <input
                     type="text"
-                    className="glass-input"
-                    style={{ flex: 1 }}
+                    className="glass-input identity-pill-input"
                     value={subtitle}
                     placeholder="顶部英文副标题"
                     onChange={(e) => setSubtitle(e.target.value)}
                   />
-                  <button type="button" className="lg-pill lg-pill-gold" onClick={() => void handleSaveIdentity()}>
+                  <button
+                    type="button"
+                    className="lg-pill lg-pill-gold identity-save-btn"
+                    onClick={() => void handleSaveIdentity()}
+                  >
                     保存
                   </button>
                 </div>

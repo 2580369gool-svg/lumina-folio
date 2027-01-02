@@ -8,11 +8,11 @@ import {
   type PanInfo,
   type Transition,
 } from 'motion/react';
-import type { CSSProperties, ReactNode } from 'react';
+import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react';
 import { triggerLightHaptic } from '../media/haptics';
 
 /**
- * Critically-damped iOS-like spring presets tuned for 120Hz Android WebView (OPPO Find X9 Pro).
+ * Critically-damped iOS-like spring presets tuned for high-refresh Android WebView.
  * Strictly drives GPU-composited properties only (transform & opacity) — never animates
  * backdrop-filter or background-color to keep frame times under 8.3ms.
  */
@@ -150,12 +150,29 @@ export function SpringSheet({
   children,
 }: SpringSheetProps) {
   const dragControls = useDragControls();
+  const openedAtRef = useRef(0);
+
+  useEffect(() => {
+    if (open) {
+      openedAtRef.current = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    }
+  }, [open]);
 
   const handleDragEnd = (_event: MouseEvent | TouchEvent | PointerEvent, info: PanInfo) => {
     if (info.offset.y > 88 || info.velocity.y > 520) {
       void triggerLightHaptic();
       onClose();
     }
+  };
+
+  const handleBackdropClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (e.target !== e.currentTarget) return;
+    if (!IS_TEST_ENV) {
+      const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      // Ignore stray ghost-clicks on mobile WebView immediately after the opening tap
+      if (now - openedAtRef.current < 160) return;
+    }
+    onClose();
   };
 
   const content = open ? (
@@ -169,7 +186,7 @@ export function SpringSheet({
       initial={{ opacity: 0 }}
       animate={{ opacity: 1, transition: OVERLAY_ENTER }}
       exit={{ opacity: 0, transition: OVERLAY_EXIT }}
-      onClick={onClose}
+      onClick={handleBackdropClick}
     >
       <m.div
         className={`sheet-panel lg-sheet ${panelClassName}`.trim()}

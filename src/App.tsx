@@ -69,7 +69,7 @@ export function App({ fsOverride, previewOverride }: AppProps) {
   });
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [curatingAlbum, setCuratingAlbum] = useState(false);
-  const [effectiveTheme, setEffectiveTheme] = useState<'dark' | 'light'>('dark');
+  const [effectiveTheme, setEffectiveTheme] = useState<'dark' | 'light'>('light');
   const [chromeHidden, setChromeHidden] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [appVersion, setAppVersion] = useState<string>(APP_FALLBACK_VERSION);
@@ -117,10 +117,10 @@ export function App({ fsOverride, previewOverride }: AppProps) {
     };
   }, []);
 
-  // Sync Dark / Light / System Liquid Glass Theme + Native ColorOS Status/Nav Bar Icons
+  // Sync Dark / Light / System Liquid Glass Theme + Native Android Status/Nav Bar Icons
   useEffect(() => {
     const sync = () => {
-      const eff = applyThemeToDocument(store.snapshot.settings.themeMode ?? 'dark', (resolved) => {
+      const eff = applyThemeToDocument(store.snapshot.settings.themeMode ?? 'light', (resolved) => {
         void luminaMediaBridge.setSystemBarsAppearance(resolved);
       });
       setEffectiveTheme(eff);
@@ -648,7 +648,6 @@ export function App({ fsOverride, previewOverride }: AppProps) {
             onCheckUpdate={() => void handleManualCheckUpdate()}
             onClose={handleCloseSettings}
             onUpdateSettings={store.updateSettings}
-            onSwitchTheme={handleSwitchTheme}
             onNotify={showNotice}
           />
         )}

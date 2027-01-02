@@ -291,15 +291,15 @@ export const DEFAULT_WATERMARK_PRESETS: WatermarkPreset[] = [
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
   galleryTitle: '流光影集',
-  gallerySubtitle: 'PRIVATE DARKROOM & 3D ARCHIVE',
-  photographerName: '私人摄影馆藏',
+  gallerySubtitle: 'Photography',
+  photographerName: '摄影馆藏',
   autoPopupFeelingOnImport: true,
   defaultViewMode: 'masonry',
   defaultFramingMode: 'borderless',
   slideshowIntervalSec: 5,
   slideshowStyle: 'kenburns',
   activeWatermarkPresetId: 'wm-master-light',
-  themeMode: 'dark',
+  themeMode: 'light',
   hapticLevel: 'medium',
   defaultSortBy: 'importedDesc',
 };

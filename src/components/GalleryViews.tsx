@@ -203,7 +203,7 @@ export const GalleryViews = memo(function GalleryViews({
         </div>
         <h2>你的私人暗房展厅已就绪</h2>
         <p>
-          从 OPPO 相册挑选得意之作（支持实况照片与原始 GPS 足迹），或直接调起系统相机全像素直拍入馆。每一张原图均以 100% 原始字节珍藏。
+          从手机相册挑选得意之作（支持动态照片与原始 EXIF 参数），或直接调起系统相机全像素直拍入馆。每一张原图均以 100% 原始字节珍藏。
         </p>
         <div className="row" style={{ justifyContent: 'center', marginTop: 6 }}>
           <button type="button" className="btn-primary" onClick={onTriggerImport}>
@@ -215,7 +215,7 @@ export const GalleryViews = memo(function GalleryViews({
             </button>
           )}
           <button type="button" className="lg-pill lg-surface" onClick={onLoadSamples}>
-            <Sparkles size={14} color="var(--accent-gold)" /> 载入 3 张样片体验
+            <Sparkles size={14} color="var(--accent-gold)" /> 载入 5 张样片体验
           </button>
         </div>
       </section>

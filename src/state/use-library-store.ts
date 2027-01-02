@@ -259,7 +259,7 @@ export function useLibraryStore(
       } else if (res.originalPath) {
         item = await repo.importNativeCopiedPhoto({
           photoId: res.photoId || photoId,
-          fileName: res.fileName || `OPPO_CAM_${Date.now()}.jpg`,
+          fileName: res.fileName || `Lumina_CAM_${Date.now()}.jpg`,
           mimeType: res.mimeType || 'image/jpeg',
           byteSize: res.byteSize || 0,
           originalPath: res.originalPath,
@@ -277,7 +277,7 @@ export function useLibraryStore(
   }, [repo, filter.albumId, celebrateImported]);
 
   const loadSampleArtworks = useCallback(async () => {
-    setBusyMessage('正在冲印 3 张暗房典藏样片...');
+    setBusyMessage('正在冲印 5 张暗房典藏样片...');
     try {
       const samples = await generateCuratedSampleArtworks();
       const imported: PhotoItem[] = [];

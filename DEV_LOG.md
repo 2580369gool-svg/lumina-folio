@@ -36,6 +36,15 @@
 
 ## 变更日志（按日期倒序）
 
+### 2027-01-02（`v2.2.2` / `versionCode 14`：5 张实拍样片、默认浅色、通用 Android 适配与看图详情/圆角/胶囊输入精修）
+- **体验样片升级、通用 Android 适配与 `v2.2.2` 发版**
+  - **5 张实拍样片替换**：将原 Canvas 绘制的 3 张样片替换为 5 张精选实拍摄影图（`public/samples/sample-01.jpg ~ sample-05.jpg`），按需读取并附带多焦段模拟 EXIF 与背面手记；同步空展厅按钮与加载提示文案为「5 张样片」。
+  - **默认浅色模式 & 精简设置页**：`DEFAULT_APP_SETTINGS.themeMode`、`App.tsx`、`index.html`、`MainActivity.java` 与 `styles.xml` 冷启动默认切至晨雾冰晶浅色（兼容老用户已保存的深色设置）；移除设置页「外观」切换区，只留首页右上角深浅一键切换；将「展厅标题与署名」改造为双胶囊输入 + 暖金保存胶囊样式，并将默认署名/副标题更新为 `摄影馆藏` / `Photography`。
+  - **去 OPPO 专属限定**：清理应用文案、相机兜底文件名、工程说明及 CI 产物命名（改为 `流光影集_Android_v2.2.2.apk`），保留底层 Android 全面屏侧滑保护与动态照片兼容解析。
+  - **浅色模式控件与边缘渐进模糊优化**：为相册入馆大图预览浮层新增主题无关高对比暗色玻璃类（`.picker-preview-pill` / `.picker-preview-bar`），彻底修复浅色模式下顶栏黑底黑字与底栏白底白字；补充 `:root[data-theme='light'] .switch` 轨道与滑块阴影；将 `.edge-blur-top` / `.edge-blur-bottom` 调整为紧凑通透的液态玻璃渐进模糊。
+  - **看图详情卡顿/首点无响应 & 返回圆角跳动修复**：移除 `PhotoExifDetailSheet` 内部 3 块冗余 `backdrop-filter: blur(18px)`（改用零模糊 `.sheet-card`）且关闭态延迟渲染内部列表；扩大「详情」热区与参数行点击穿透（`.plaque-exif-parts { pointer-events: none }`）并在 `SpringSheet` 增加 160ms 遮罩幽灵点击防误关保护；在 `ImmersiveViewer` 进出 FLIP 过渡中恢复按卡片真实圆角与 `sx/sy` 计算的椭圆 `border-radius` 反向补偿，彻底消除返回展厅瞬间圆角跳动；统一递增版本至 `v2.2.2`（`versionCode 14`）。
+  - **涉及文件**：`public/samples/sample-01..05.jpg`、`src/media/sample-artworks.ts`、`src/components/GalleryViews.tsx`、`src/state/use-library-store.ts`、`src/types/library.ts`、`src/App.tsx`、`src/components/SettingsBackupModal.tsx`、`src/components/DeviceAlbumPickerModal.tsx`、`src/components/PhotoExifDetailSheet.tsx`、`src/components/ImmersiveViewer.tsx`、`src/motion/spring.tsx`、`src/styles/components.css`、`src/styles/liquid-glass.css`、`index.html`、`android/.../MainActivity.java`、`android/.../LuminaMediaPlugin.java`、`android/.../styles.xml`、`android/app/build.gradle`、`src/state/app-updater.ts`、`src/native/lumina-media.ts`、`package.json`、`README.md`、`.github/workflows/build-apk.yml`、`tests/v2-permissions-settings.test.tsx`。
+
 ### 2026-12-30（`v2.2.0` / `versionCode 12` 正式发版：全新流光钛金图标、首图防掉帧与全套交互精修）
 - **正式递增至 `v2.2.0`（`versionCode 12`）并收口本轮全部体验升级**
   - **安全移除底栏三页交叉叠化切换**：删除 `TabPageTransition.tsx` 及 `.tab-pane-*` 样式，恢复展厅 / 光影色谱 / 设置的简洁原生切页（完整保留首图展开防掉帧、`PhotoCard3D` 延迟背面 DOM 与异步解码、冷启动后台提色延迟与看图暂停等全部 120Hz 性能优化）。

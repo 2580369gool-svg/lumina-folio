@@ -10,7 +10,7 @@
 ## 1. 项目基础信息与技术栈
 - **应用名称**：流光影集（Lumina Folio）
 - **包名**：`com.luminafolio.gallery`
-- **目标设备**：OPPO Find X9 Pro（ColorOS 17 / Android 17，1080×2354 @ 3.0x = 360×785dp，120Hz）
+- **目标平台**：通用 Android 手机（ARM64 / `arm64-v8a`，适配高刷屏与全面屏手势安全区）
 - **核心技术栈**：Capacitor 7 + React 19 + TypeScript + Vite
 - **测试框架**：Vitest + happy-dom + `@testing-library/react`
 - **主要依赖**：`exifr`、`lucide-react`（`fflate` 与 `leaflet` 已移除，勿无故重新引入）
@@ -19,9 +19,9 @@
 
 ## 2. 液态玻璃双主题与 UI 规范
 - **双套主题**：
+  - 晨雾冰晶（`light`，`--bg-obsidian: #eef1f7`，新安装默认）
   - 暗夜黑曜（`dark`，`--bg-obsidian: #06070b`）
-  - 晨雾冰晶（`light`，`--bg-obsidian: #eef1f7`）
-  - 跟随系统（`system`），切换时在下一 `requestAnimationFrame` 异步同步 `StatusBar` 与 `luminaMediaBridge.setSystemBarsAppearance(resolved)`。
+  - 首页右上角一键切换深浅模式，切换时在下一 `requestAnimationFrame` 异步同步 `StatusBar` 与 `luminaMediaBridge.setSystemBarsAppearance(resolved)`。
 - **主题切换渲染红线**：
   - 严禁在切换主题时挂载全屏顶层遮罩或对带 `backdrop-filter` / `box-shadow` 的壳层做 CSS 颜色过渡；必须仅由最底层双层背景（`.ambient-theme-dark` / `.ambient-theme-light`）做纯 GPU `opacity` 呼吸过渡，照片 `<img>` / `<video>` 全程保持原亮度不动。
 - **严禁原生浏览器/系统表单弹窗**：
@@ -47,7 +47,7 @@
    - 严格控制 `backdrop-filter` 面积与模糊半径，禁止多层超大 `filter: blur(...)` 或 SVG `<feTurbulence>`，杜绝 `tile memory limits exceeded`。
    - 3D 卡片正反面分离至独立 Z 平面（`±1px`），不在 3D 变换平面上叠加 `backdrop-filter` 或侧边厚度条；`.deck-stage` 严禁添加 `contain: paint`。
 5. **边缘手势与历史坐标兼容**：
-   - 屏幕左右各保留至少 `28–32px` ColorOS 侧滑返回保护区（`isInColorOsEdgeGuard`）。
+   - 屏幕左右各保留至少 `28–32px` Android 全面屏侧滑返回保护区（`isInColorOsEdgeGuard`）。
    - 历史馆藏中的 GPS 字段始终保留 **WGS-84** 存储兼容（详情抽屉只读展示）。
 
 ## 4. 打包、验收与 USB 真机调试流程
